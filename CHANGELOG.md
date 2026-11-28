@@ -2,6 +2,13 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.0.1] - 2026-11-28
+
+### Changed
+
+- Updated the English and Chinese installation guides to use the verified `git clone` method. Clone the repository into `~/.gemini/config/plugins/antigravity-hud`, then enable Antigravity HUD under **Antigravity → Customizations → Installed**.
+- Documented support for Node.js 22.13.0 or later within 22.x, or Node.js 24.x. CI runs the syntax checks and unit tests on Node.js 22.13.0, 22.x, and 24.x.
+
 ## [1.0.0] - 2026-11-28
 
 ### Added
