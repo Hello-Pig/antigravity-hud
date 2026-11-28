@@ -1,6 +1,6 @@
 {
   "name": "antigravity-hud",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Lightweight native-feel HUD below the Antigravity composer: live stream speed gauge, turns, cache hit rate, cumulative tokens, inline context usage with one-click /compact, and 5h/weekly quota.",
   "type": "module",
   "license": "MIT",
