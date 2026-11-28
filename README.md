@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
-[![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933.svg)](https://nodejs.org/)
+[![Node.js 22.x (22.13.0+) or 24.x](https://img.shields.io/badge/Node.js-22.x%20%2822.13.0%2B%29%20%7C%2024.x-339933.svg)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-0ea5e9.svg)](#architecture--privacy)
 
 <br />
@@ -54,7 +54,7 @@ Hover any metric segment to preview, or click to pin:
 | **Windows** | Supported (start Antigravity with `--remote-debugging-port=0`) | Manual launch flag required |
 | **Linux** | Supported (start Antigravity with `--remote-debugging-port=0`) | Manual launch flag required |
 
-- **Node.js ≥ 22.5.0** (uses built-in `node:sqlite` and native `WebSocket` / `fetch`; no `npm install` needed).
+- **Node.js 22.13.0 or later in the 22.x line, or Node.js 24.x** (uses built-in `node:sqlite` and native `WebSocket` / `fetch`; no `npm install` needed).
 
 ---
 
