@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
-[![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933.svg)](https://nodejs.org/)
+[![Node.js 22.x (22.13.0+) 或 24.x](https://img.shields.io/badge/Node.js-22.x%20%2822.13.0%2B%29%20%7C%2024.x-339933.svg)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/零外部依赖-0-0ea5e9.svg)](#架构与隐私说明)
 
 <br />
@@ -54,7 +54,7 @@
 | **Windows** | 支持（需手动带 `--remote-debugging-port=0` 启动 Antigravity） | 需手动带参启动 |
 | **Linux** | 支持（需手动带 `--remote-debugging-port=0` 启动 Antigravity） | 需手动带参启动 |
 
-- **Node.js ≥ 22.5.0**（使用内置 `node:sqlite` 与原生 `WebSocket` / `fetch`，无需 `npm install`）。
+- **Node.js 22.x（最低 22.13.0）或 Node.js 24.x**（使用内置 `node:sqlite` 与原生 `WebSocket` / `fetch`，无需 `npm install`）。
 
 ---
 
