@@ -60,21 +60,13 @@ Hover any metric segment to preview, or click to pin:
 
 ## Installation
 
-### Option 1: Install via Antigravity CLI (Recommended)
-
-```bash
-agy plugin install https://github.com/Hello-Pig/antigravity-hud
-```
-
-### Option 2: Manual installation
-
-1. Clone or copy this repository into Antigravity's user plugins directory:
+1. Clone this repository into Antigravity's user plugins directory:
 
    ```bash
    git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
    ```
 
-2. Open **Antigravity → Customizations / Plugins Manager** and enable **Antigravity HUD**.
+2. Open **Antigravity → Customizations → Installed** and enable **Antigravity HUD**.
 
 ### Why `--remote-debugging-port=0` is needed
 

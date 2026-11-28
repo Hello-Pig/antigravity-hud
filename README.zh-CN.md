@@ -60,21 +60,13 @@
 
 ## 安装指南
 
-### 方式一：通过 Antigravity CLI 一键安装（推荐）
-
-```bash
-agy plugin install https://github.com/Hello-Pig/antigravity-hud
-```
-
-### 方式二：手动安装
-
 1. 将仓库克隆到 Antigravity 用户插件目录：
 
    ```bash
    git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
    ```
 
-2. 在 **Antigravity → Customizations / Plugins Manager** 中开启 **Antigravity HUD** 即可。
+2. 打开 **Antigravity → Customizations → Installed**，开启 **Antigravity HUD** 即可。
 
 ### 为什么需要 `--remote-debugging-port=0`？
 
