@@ -1,0 +1,9 @@
+{
+  "command": "node",
+  "args": [
+    "server.mjs"
+  ],
+  "description": "Antigravity HUD (live speed gauge, turns, tokens, cache hit, inline context & quota bar below the composer)",
+  "display_name": "Antigravity HUD",
+  "restart_policy": "always"
+}

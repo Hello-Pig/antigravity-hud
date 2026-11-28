@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14171F"/>
+      <stop offset="100%" stop-color="#090B10"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="10" y1="6" x2="54" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="16.5" y1="36.5" x2="43" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F8FAFC"/>
+      <stop offset="68%" stop-color="#E2E8F0"/>
+      <stop offset="100%" stop-color="#60A5FA"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Matte obsidian squircle -->
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="url(#bg)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="13.5" stroke="url(#rim)" stroke-width="1"/>
+
+  <!-- Minimalist anti-gravity arch / HUD arc -->
+  <path d="M 16.5 36.5 A 15.5 15.5 0 0 1 47.5 36.5"
+        stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M 16.5 36.5 A 15.5 15.5 0 0 1 41.96 24.63"
+        stroke="url(#arc)" stroke-width="3.6" stroke-linecap="round"/>
+
+  <!-- Floating HUD baseline + signal dot -->
+  <line x1="21" y1="44" x2="36.5" y2="44" stroke="#F8FAFC" stroke-opacity="0.88" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="42.5" cy="44" r="1.9" fill="#60A5FA"/>
+</svg>

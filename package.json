@@ -1,0 +1,34 @@
+{
+  "name": "antigravity-hud",
+  "version": "1.0.0",
+  "description": "Lightweight native-feel HUD below the Antigravity composer: live stream speed gauge, turns, cache hit rate, cumulative tokens, inline context usage with one-click /compact, and 5h/weekly quota.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Hello-Pig",
+  "homepage": "https://github.com/Hello-Pig/antigravity-hud#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Hello-Pig/antigravity-hud.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Hello-Pig/antigravity-hud/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "hud",
+    "status-bar",
+    "token-usage",
+    "quota",
+    "context-window",
+    "gemini",
+    "claude"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "check": "node --check sidecars/hud/server.mjs && node --check sidecars/hud/bar_injector.mjs && node --check sidecars/hud/metrics_reader.mjs && node --check sidecars/hud/quota_client.mjs && node --check sidecars/hud/auto_relaunch.mjs",
+    "test": "node --test tests"
+  }
+}

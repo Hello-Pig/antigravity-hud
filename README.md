@@ -1,0 +1,147 @@
+<div align="center">
+
+<img src="./logo.svg" width="56" height="56" alt="Antigravity HUD Logo" />
+
+# Antigravity HUD
+
+**A lightweight, native-feel telemetry & quota HUD mounted directly below the Antigravity composer.**
+
+[English](./README.md) · [简体中文](./README.zh-CN.md)
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
+[![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933.svg)](https://nodejs.org/)
+[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-0ea5e9.svg)](#architecture--privacy)
+
+<br />
+
+<img src="./docs/assets/preview-states.png" width="840" alt="Antigravity HUD across Light/Dark themes, high-speed stream, >=85% /compact alert, post-compact estimate, and bilingual UI" />
+
+</div>
+
+---
+
+## Features
+
+- **Pure Stream Speedometer (`tok/s`)** — 260° open-bottom gauge (`0–1600 tok/s`) driven by asymmetric spring physics (`requestAnimationFrame` with automatic idle stop & `prefers-reduced-motion` support), plus a hover/pin popover with TTFT vs. streaming time breakdown.
+- **Inline Context Meter & One-Click `/compact`** — Skeuomorphic 4-line paper-sheet icon tucked right inside the composer footer next to the Send button. Handles post-`/compact` pending estimates (`≈xx%`) and guards against unreliable `>100%` readings. At `>=85%`, an independent `/compact` pill appears — clicking it auto-inserts `/compact` when the composer is empty, or copies it to the clipboard otherwise.
+- **Session & Prompt Cache Insights** — Turn count, prompt cache hit rate, cumulative input/cached/thinking/reply tokens, and an estimated 5-minute cache warmth countdown.
+- **5h & Weekly Quota Capsule** — Compact 5-hour remaining capsule with a 1%-precision bottom micro progress line, weekly remaining indicator beside it, multi-pool breakdown popover, and a collapsible official `/automation` warmup schedule generator (auto-detects your local IANA timezone; one click auto-inserts into an empty composer or copies to the clipboard otherwise).
+- **Bilingual UI** — Instant `中文 / EN` toggle inside the Quota popover (persisted in `localStorage`).
+- **Low-Overhead & Gentle on Local Services** — Zero npm dependencies, isolated Shadow DOM + Top-Layer Popovers, 5-minute idle quota TTL with 10-second debounced turn-completion refresh, and full background-window throttling when the window is hidden.
+
+---
+
+## Interactive Popovers
+
+Hover any metric segment to preview, or click to pin:
+
+<p align="center">
+  <img src="./docs/assets/preview-popovers.png" width="860" alt="Speed, Session & Cache, and Context Window popovers" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/preview-quota-warmup.png" width="840" alt="Multi-pool Quota popover with collapsible /automation warmup schedule generator and Dark/English mode" />
+</p>
+
+---
+
+## Requirements & Platform Support
+
+| Platform | HUD Injection & Metrics | Cold-Start Auto-Relaunch |
+| :--- | :--- | :--- |
+| **macOS** | Full support | Supported (optional) |
+| **Windows** | Supported (start Antigravity with `--remote-debugging-port=0`) | Manual launch flag required |
+| **Linux** | Supported (start Antigravity with `--remote-debugging-port=0`) | Manual launch flag required |
+
+- **Node.js ≥ 22.5.0** (uses built-in `node:sqlite` and native `WebSocket` / `fetch`; no `npm install` needed).
+
+---
+
+## Installation
+
+1. Clone or copy this repository into Antigravity's user plugins directory:
+
+   ```bash
+   git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
+   ```
+
+2. Open **Antigravity → Customizations / Plugins Manager** and enable **Antigravity HUD**.
+
+### Why `--remote-debugging-port=0` is needed
+
+Antigravity HUD mounts its Shadow DOM bar into the Electron renderer over the local Chrome DevTools Protocol (CDP) port listed in Antigravity's `DevToolsActivePort` file.
+
+- **On macOS (automatic cold-start relaunch)**: When Antigravity launches cold (within 45 seconds of startup) without `--remote-debugging-port=0`, the sidecar can gracefully relaunch `/Applications/Antigravity.app` once with `--remote-debugging-port=0` (protected by a 2-tier circuit breaker and never interrupts an active session running longer than 45s).
+- **Prefer manual launch or running on Windows/Linux?** Disable auto-relaunch via environment variable and launch Antigravity yourself:
+
+  ```bash
+  # macOS manual launch
+  open -a Antigravity --args --remote-debugging-port=0
+  ```
+
+  ```bash
+  # Disable macOS cold-start auto-relaunch
+  export ANTIGRAVITY_HUD_AUTO_RELAUNCH=0
+  ```
+
+### Configuration (Environment Variables)
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `ANTIGRAVITY_HUD_AUTO_RELAUNCH` | enabled (`1`) | Set to `0`, `false`, `off`, or `no` to disable macOS cold-start auto-relaunch. |
+| `ANTIGRAVITY_APP_PATH` | `/Applications/Antigravity.app` | Custom macOS `.app` bundle path if Antigravity is installed outside `/Applications`. |
+
+You can also disable auto-relaunch persistently by setting `"autoRelaunch": false` in:
+`~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/data/relaunch_state.json`
+
+### Uninstallation
+
+1. Disable or uninstall **Antigravity HUD** in Antigravity's **Plugins Manager**.
+2. Optionally remove `~/.gemini/config/plugins/antigravity-hud`.
+
+---
+
+## Architecture & Privacy
+
+**100% local, zero external network requests, zero telemetry.**
+
+- **Conversation metrics** (`sidecars/hud/metrics_reader.mjs`): Opens local conversation SQLite databases (`~/.gemini/antigravity/conversations/*.db`) in **read-only** mode using `node:sqlite`.
+- **Quota summary** (`sidecars/hud/quota_client.mjs`): Calls only the **local** Antigravity Language Server (`http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`) using host-injected environment variables (`ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`). It never sends requests to external cloud APIs or third-party servers.
+- **DOM injection** (`sidecars/hud/bar_injector.mjs`): Connects only to the verified local Antigravity renderer origin over `127.0.0.1` CDP and renders strictly inside isolated Shadow DOM roots (`#antigravity-hud-host` and `#antigravity-hud-ctx`) without mutating Antigravity's app bundle files.
+
+```text
+antigravity-hud/
+├── plugin.json                    # Plugin manifest
+├── logo.svg                       # Plugin icon
+├── sidecars/hud/
+│   ├── sidecar.json               # Headless sidecar manifest
+│   ├── server.mjs                 # Sidecar entry & payload orchestration
+│   ├── bar_injector.mjs           # Local CDP injector & Shadow DOM HUD runtime
+│   ├── metrics_reader.mjs         # Read-only SQLite + protobuf metrics parser
+│   ├── quota_client.mjs           # Cached/debounced local LS quota client
+│   └── auto_relaunch.mjs          # Optional macOS cold-start relaunch helper
+└── tests/                         # Built-in node:test unit tests (38 tests)
+```
+
+---
+
+## Development & Testing
+
+No build step or dependencies are required:
+
+```bash
+npm run check   # Syntax-check all sidecar modules
+npm test        # Run all unit tests via node:test
+```
+
+---
+
+## Disclaimer
+
+- This is an **unofficial community plugin** and is not affiliated with or endorsed by Google.
+- It does not patch Antigravity binaries, does not bypass any authentication or quota limits, and collects no user data.
+- Because it relies on internal Antigravity DOM selectors, local SQLite schemas, and local Language Server RPCs, future Antigravity updates may temporarily break compatibility until updated.
+
+## License
+
+[MIT](./LICENSE) © 2026 Hello-Pig
