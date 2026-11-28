@@ -8,6 +8,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
+[![CI](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 [![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933.svg)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-0ea5e9.svg)](#architecture--privacy)
@@ -58,6 +59,14 @@ Hover any metric segment to preview, or click to pin:
 ---
 
 ## Installation
+
+### Option 1: Install via Antigravity CLI (Recommended)
+
+```bash
+agy plugin install https://github.com/Hello-Pig/antigravity-hud
+```
+
+### Option 2: Manual installation
 
 1. Clone or copy this repository into Antigravity's user plugins directory:
 

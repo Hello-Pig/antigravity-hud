@@ -8,6 +8,7 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
+[![CI](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
 [![Node.js >= 22.5](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933.svg)](https://nodejs.org/)
 [![Zero Dependencies](https://img.shields.io/badge/零外部依赖-0-0ea5e9.svg)](#架构与隐私说明)
@@ -58,6 +59,14 @@
 ---
 
 ## 安装指南
+
+### 方式一：通过 Antigravity CLI 一键安装（推荐）
+
+```bash
+agy plugin install https://github.com/Hello-Pig/antigravity-hud
+```
+
+### 方式二：手动安装
 
 1. 将仓库克隆到 Antigravity 用户插件目录：
 

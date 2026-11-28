@@ -29,6 +29,6 @@
   },
   "scripts": {
     "check": "node --check sidecars/hud/server.mjs && node --check sidecars/hud/bar_injector.mjs && node --check sidecars/hud/metrics_reader.mjs && node --check sidecars/hud/quota_client.mjs && node --check sidecars/hud/auto_relaunch.mjs",
-    "test": "node --test tests"
+    "test": "node --test \"tests/*.test.mjs\""
   }
 }
