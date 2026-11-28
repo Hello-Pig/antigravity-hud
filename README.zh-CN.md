@@ -15,7 +15,7 @@
 
 <br />
 
-<img src="./docs/assets/preview-states.png" width="840" alt="Antigravity HUD 多状态预览：浅色/深色主题、高速吐字、高上下文 /compact 预警、压缩后估算与中英双语" />
+<img src="./docs/assets/preview-states.zh-CN.png" width="840" alt="Antigravity HUD 多状态预览：浅色/深色主题、高速吐字、高上下文 /compact 预警、压缩后估算与中英双语" />
 
 </div>
 
@@ -37,11 +37,11 @@
 鼠标悬浮任意指标即可预览详情，点击可钉住浮层：
 
 <p align="center">
-  <img src="./docs/assets/preview-popovers.png" width="860" alt="吐字速度、会话缓存窗口与上下文拆解浮层" />
+  <img src="./docs/assets/preview-popovers.zh-CN.png" width="860" alt="吐字速度、会话缓存窗口与上下文拆解浮层" />
 </p>
 
 <p align="center">
-  <img src="./docs/assets/preview-quota-warmup.png" width="840" alt="模型剩余额度浮层、可折叠 /automation 定时预热配置器与深色英文界面" />
+  <img src="./docs/assets/preview-quota-warmup.zh-CN.png" width="840" alt="模型剩余额度浮层、可折叠 /automation 定时预热配置器与深色英文界面" />
 </p>
 
 ---
