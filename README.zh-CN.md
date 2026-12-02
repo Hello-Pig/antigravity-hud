@@ -58,15 +58,36 @@
 
 ---
 
-## 安装指南
+## 安装与启用
 
-1. 将仓库克隆到 Antigravity 用户插件目录：
+### 第一步：安装（克隆到插件目录）
 
-   ```bash
-   git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
-   ```
+将仓库克隆到 Antigravity 的全局用户插件目录，Antigravity 会自动发现该目录下的插件：
 
-2. 打开 **Antigravity → Customizations → Installed**，开启 **Antigravity HUD** 即可。
+```bash
+# macOS / Linux
+git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
+```
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/Hello-Pig/antigravity-hud.git "$env:USERPROFILE\.gemini\config\plugins\antigravity-hud"
+```
+
+### 第二步：在 Antigravity 中启用
+
+1. 点击左侧边栏的 **Customizations**（位于 **Automations** 正下方）。
+2. 在页面右上角切换到 **Installed** 标签。
+3. 在 **Plugins** 列表中找到 **Antigravity HUD**（深炭黑悬浮弧图标）；如果名称右侧显示 **Disabled**，点击右侧 **⋮** 菜单选择 **Enable**（或点进卡片开启开关）即可启用。
+
+<p align="center">
+  <img src="./docs/assets/guide-enable.png" width="840" alt="在 Customizations → Installed → Plugins 中找到 Antigravity HUD 并点击 Enable 启用" />
+</p>
+
+### 第三步：首次生效说明
+
+- **macOS**：如果你安装启用时 Antigravity 已经打开超过 45 秒且未带 `--remote-debugging-port=0`，只需关闭并重新打开一次 Antigravity，HUD 便会自动挂载到输入框正下方。
+- **Windows / Linux**：请带 `--remote-debugging-port=0` 参数启动 Antigravity（见下方说明）。
 
 ### 为什么需要 `--remote-debugging-port=0`？
 

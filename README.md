@@ -58,15 +58,36 @@ Hover any metric segment to preview, or click to pin:
 
 ---
 
-## Installation
+## Installation & Enabling
 
-1. Clone this repository into Antigravity's user plugins directory:
+### Step 1: Install (Clone into Antigravity's plugins folder)
 
-   ```bash
-   git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
-   ```
+Clone this repository into Antigravity's global user plugins directory — Antigravity automatically discovers any plugin placed here:
 
-2. Open **Antigravity → Customizations → Installed** and enable **Antigravity HUD**.
+```bash
+# macOS / Linux
+git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plugins/antigravity-hud
+```
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/Hello-Pig/antigravity-hud.git "$env:USERPROFILE\.gemini\config\plugins\antigravity-hud"
+```
+
+### Step 2: Enable in Antigravity
+
+1. Click **Customizations** in the left sidebar (right below **Automations**).
+2. Switch the top-right toggle to **Installed**.
+3. Under **Plugins**, locate **Antigravity HUD** (with the dark obsidian arc icon). If it shows a **Disabled** badge, click the **⋮** menu on the right and choose **Enable** (or open the card and toggle it on).
+
+<p align="center">
+  <img src="./docs/assets/guide-enable.png" width="840" alt="Enable Antigravity HUD under Customizations > Installed > Plugins" />
+</p>
+
+### Step 3: First-time activation
+
+- **macOS**: If Antigravity was already running for more than 45 seconds without `--remote-debugging-port=0`, quit and reopen Antigravity once — the HUD will attach automatically below the composer.
+- **Windows / Linux**: Launch Antigravity with `--remote-debugging-port=0` (see below).
 
 ### Why `--remote-debugging-port=0` is needed
 
