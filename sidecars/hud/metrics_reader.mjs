@@ -354,7 +354,9 @@ export function readMetricsFromDb(dbPath) {
     latestCheckpointIdx: cpRows[0]?.idx ?? -1,
     latestTurnStepIdx: Math.max(latestCtx.lastStepIndex ?? -1, ...(latestCtx.stepIndices || [])),
   });
-  const cacheHitPct = used > 0 ? Math.round((latestCtx.cachedIn / used) * 100) : 0;
+  const clampPct = v => Math.max(0, Math.min(100, Math.round(v)));
+  const cacheHitPct = used > 0 ? clampPct((latestCtx.cachedIn / used) * 100) : 0;
+  const sessionCacheHitPct = sumInput > 0 ? clampPct((sumCached / sumInput) * 100) : 0;
 
   // Latest completed generation speed
   let speed = null;
@@ -389,6 +391,7 @@ export function readMetricsFromDb(dbPath) {
       input: sumInput,
       cached: sumCached,
       uncached: sumUncached,
+      cacheHitPct: sessionCacheHitPct,
       thinking: sumThinking,
       output: sumReply,
       totalOutput: sumTotalOutput,

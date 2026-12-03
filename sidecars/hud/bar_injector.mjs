@@ -169,6 +169,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       totalTitle: '本会话累计消耗',
       cumInput: '累计输入',
       cumCached: '缓存读取',
+      latestCacheHit: '最近请求命中',
       cumThinking: '累计思考',
       cumReply: '累计输出',
       reqCount: '请求次数',
@@ -230,6 +231,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       totalTitle: 'Session Cumulative Usage',
       cumInput: 'Total Input',
       cumCached: 'Cached Read',
+      latestCacheHit: 'Latest Hit',
       cumThinking: 'Total Think',
       cumReply: 'Total Reply',
       reqCount: 'Requests',
@@ -1192,6 +1194,17 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     });
   };
 
+  const clampPct = v => Math.max(0, Math.min(100, Math.round(v)));
+  const resolveSessionCacheHitPct = d => {
+    if (Number.isFinite(d?.sessionTotal?.cacheHitPct)) return clampPct(d.sessionTotal.cacheHitPct);
+    if (d?.sessionTotal) {
+      const inp = Number(d.sessionTotal.input || 0);
+      const cached = Number(d.sessionTotal.cached || 0);
+      return inp > 0 ? clampPct((cached / inp) * 100) : 0;
+    }
+    return Number.isFinite(d?.context?.cacheHitPct) ? clampPct(d.context.cacheHitPct) : 0;
+  };
+
   function buildPopoverHtml(key) {
     const d = state.data;
     const t = I18N[state.lang];
@@ -1223,6 +1236,11 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
     if (key === 'total' && d.sessionTotal) {
       const st = d.sessionTotal;
+      const cumCachePct = resolveSessionCacheHitPct(d);
+      const latestCachePct = Number.isFinite(d.context?.cacheHitPct) ? clampPct(d.context.cacheHitPct) : 0;
+      const latestHitRow = d.requestCount > 0 && d.context?.used > 0
+        ? `<div class="mb-row"><span class="mb-k">${t.latestCacheHit}</span><span class="mb-v mb-mono"${latestCachePct === 0 ? ' style="opacity:0.6"' : ''}>${latestCachePct}%</span></div>`
+        : '';
       let cacheRow = '';
       if (d.lastStepEpochMs && /gemini|claude/i.test(state.lastModelName || '')) {
         const leftMs = 300_000 - (Date.now() - d.lastStepEpochMs);
@@ -1232,7 +1250,8 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       return `
         <div class="mb-pop-title"><span>${t.totalTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-mono">${fmtTok(st.total)} tok</span>${pinHtml}</span></div>
         <div class="mb-row"><span class="mb-k">${t.cumInput}</span><span class="mb-v mb-mono">${fmtTok(st.input)}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.cumCached}</span><span class="mb-v mb-mono" style="color:#059669">${fmtTok(st.cached)} (${d.context?.cacheHitPct ?? 0}%)</span></div>
+        <div class="mb-row"><span class="mb-k">${t.cumCached}</span><span class="mb-v mb-mono" style="color:#059669">${fmtTok(st.cached)} (${cumCachePct}%)</span></div>
+        ${latestHitRow}
         ${cacheRow}
         <div class="mb-row"><span class="mb-k">${t.cumThinking}</span><span class="mb-v mb-mono">${fmtTok(st.thinking)}</span></div>
         <div class="mb-row"><span class="mb-k">${t.cumReply}</span><span class="mb-v mb-mono">${fmtTok(st.output)}</span></div>
@@ -1826,7 +1845,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         convPath: location.pathname,
       });
 
-      el('cacheTxt').textContent = `${t.cachePrefix}${d.context?.cacheHitPct ?? 0}%`;
+      el('cacheTxt').textContent = `${t.cachePrefix}${resolveSessionCacheHitPct(d)}%`;
       el('totalVal').textContent = fmtTok(d.sessionTotal?.total || 0);
 
       const ctxKnown = Number.isFinite(d.context?.pct);

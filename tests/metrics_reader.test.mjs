@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeContextState, parseGenRow, parsePbMap } from '../sidecars/hud/metrics_reader.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { computeContextState, parseGenRow, parsePbMap, readMetricsFromDb } from '../sidecars/hud/metrics_reader.mjs';
 
 test('normal usage: percentage is rounded and reliable', () => {
   const r = computeContextState({ used: 50_000, max: 200_000 });
@@ -60,4 +64,59 @@ test('parseGenRow survives truncated packed varint in stepIndices', () => {
   const row = parseGenRow(0, Buffer.from([0x0a, 0x00, 0x12, 0x02, 0x05, 0x80]));
   assert.ok(row);
   assert.deepEqual(row.stepIndices, [5]);
+});
+
+test('readMetricsFromDb separates cumulative session cacheHitPct from latest request cacheHitPct', () => {
+  const encodeVarint = n => {
+    const out = [];
+    let v = n;
+    while (v >= 0x80) {
+      out.push((v & 0x7f) | 0x80);
+      v = Math.floor(v / 128);
+    }
+    out.push(v);
+    return Buffer.from(out);
+  };
+  const fieldVarint = (fn, val) => Buffer.concat([encodeVarint((fn << 3) | 0), encodeVarint(val)]);
+  const fieldBytes = (fn, buf) => Buffer.concat([encodeVarint((fn << 3) | 2), encodeVarint(buf.length), buf]);
+  const makeGenBlob = (uncachedIn, cachedIn) => {
+    const usage = Buffer.concat([
+      ...(uncachedIn > 0 ? [fieldVarint(2, uncachedIn)] : []),
+      ...(cachedIn > 0 ? [fieldVarint(5, cachedIn)] : []),
+    ]);
+    const m1 = fieldBytes(4, usage);
+    return fieldBytes(1, m1);
+  };
+
+  const dir = mkdtempSync(join(tmpdir(), 'agy-hud-db-'));
+  const dbPath = join(dir, 'conv.db');
+  try {
+    const db = new DatabaseSync(dbPath);
+    db.exec('CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB);');
+    db.exec('CREATE TABLE gen_metadata (idx INTEGER, data BLOB);');
+    db.prepare('INSERT INTO steps VALUES (?, ?, ?)').run(0, 14, Buffer.alloc(0));
+    // Req 0: 1000 uncached + 9000 cached (90% hit)
+    db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(0, makeGenBlob(1000, 9000));
+    // Req 1: cache expired -> 10000 uncached + 0 cached (0% latest hit)
+    db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(1, makeGenBlob(10000, 0));
+    db.close();
+
+    const m = readMetricsFromDb(dbPath);
+    assert.equal(m.context.cacheHitPct, 0);
+    assert.equal(m.sessionTotal.input, 20000);
+    assert.equal(m.sessionTotal.cached, 9000);
+    assert.equal(m.sessionTotal.cacheHitPct, 45);
+
+    // Empty conversation DB: both cumulative and latest cache hit percentages stay 0
+    const emptyPath = join(dir, 'empty.db');
+    const emptyDb = new DatabaseSync(emptyPath);
+    emptyDb.exec('CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB);');
+    emptyDb.exec('CREATE TABLE gen_metadata (idx INTEGER, data BLOB);');
+    emptyDb.close();
+    const emptyMetrics = readMetricsFromDb(emptyPath);
+    assert.equal(emptyMetrics.context.cacheHitPct, 0);
+    assert.equal(emptyMetrics.sessionTotal.cacheHitPct, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -116,3 +116,10 @@ test('warmup schedule button auto-inserts /automation into empty composer and co
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });
+
+test('main bar and cumulative popover use session cumulative cache hit rate with separate latest-hit row', () => {
+  for (const token of ['clampPct', 'resolveSessionCacheHitPct', 'latestCacheHit', '最近请求命中', 'Latest Hit', 'd.requestCount > 0 && d.context?.used > 0']) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+  assert.ok(!code.includes('(${d.context?.cacheHitPct ?? 0}%)'), 'cumulative cached row should not show latest-only cacheHitPct');
+});
