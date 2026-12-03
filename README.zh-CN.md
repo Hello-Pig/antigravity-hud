@@ -86,25 +86,27 @@ git clone https://github.com/Hello-Pig/antigravity-hud.git "$env:USERPROFILE\.ge
 
 ### 第三步：首次生效说明
 
-- **macOS**：如果你安装启用时 Antigravity 已经打开超过 45 秒且未带 `--remote-debugging-port=0`，只需关闭并重新打开一次 Antigravity，HUD 便会自动挂载到输入框正下方。
-- **Windows / Linux**：请带 `--remote-debugging-port=0` 参数启动 Antigravity（见下方说明）。
+- **macOS**。如果 Antigravity 启动时没有可用的调试端口、也未带启动参数，且自动重启已开启、未触发重试限制，HUD 可在启动后的 45 秒内带参重启应用。若需手动启动，请彻底退出 Antigravity 后运行以下命令。
+
+  ```bash
+  open -a Antigravity --args --remote-debugging-port=0
+  ```
+
+- **Windows（PowerShell）**。彻底退出 Antigravity，把示例路径替换为本机已安装的 Antigravity 可执行文件的完整路径，再运行以下命令。
+
+  ```powershell
+  & 'C:\path\to\Antigravity.exe' '--remote-debugging-port=0'
+  ```
+
+- **Linux**。彻底退出 Antigravity，把示例路径替换为本机已安装的 Antigravity 可执行文件的完整路径，再运行以下命令。
+
+  ```bash
+  "/absolute/path/to/antigravity" --remote-debugging-port=0
+  ```
 
 ### 为什么需要 `--remote-debugging-port=0`？
 
 Antigravity HUD 通过 Electron 本机调试端口（`DevToolsActivePort`）向渲染进程挂载独立的 Shadow DOM 状态栏，全程不修改 Antigravity 应用本体文件。
-
-- **macOS 自动冷启动重拉**：如果 Antigravity 冷启动（启动 45 秒内）未带 `--remote-debugging-port=0`，sidecar 会触发一次优雅重启并附上该参数（内置双重熔断保护，且**绝不打断已运行超过 45 秒的活跃会话**）。
-- **如果希望手动启动，或在 Windows / Linux 上使用**：可通过环境变量关闭自动重拉，并自行带参启动：
-
-  ```bash
-  # macOS 手动带参启动
-  open -a Antigravity --args --remote-debugging-port=0
-  ```
-
-  ```bash
-  # 关闭 macOS 冷启动自动重拉
-  export ANTIGRAVITY_HUD_AUTO_RELAUNCH=0
-  ```
 
 ### 可选环境变量配置
 

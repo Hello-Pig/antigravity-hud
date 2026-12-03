@@ -2,6 +2,16 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.0.2] - 2026-12-03
+
+### Fixed
+
+- The HUD bar and Session Cumulative Usage popover now show cached input tokens divided by total input tokens across the session. A separate Latest Hit row shows the hit rate for the most recent request with recorded input usage.
+
+### Changed
+
+- Updated the English and Chinese installation guides with a Windows PowerShell clone command, an enablement screenshot, manual launch examples for Windows and Linux, and the conditions for automatic relaunch on macOS. Refreshed the localized preview screenshots.
+
 ## [1.0.1] - 2026-11-28
 
 ### Changed
