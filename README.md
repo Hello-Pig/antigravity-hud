@@ -86,25 +86,27 @@ git clone https://github.com/Hello-Pig/antigravity-hud.git "$env:USERPROFILE\.ge
 
 ### Step 3: First-time activation
 
-- **macOS**: If Antigravity was already running for more than 45 seconds without `--remote-debugging-port=0`, quit and reopen Antigravity once — the HUD will attach automatically below the composer.
-- **Windows / Linux**: Launch Antigravity with `--remote-debugging-port=0` (see below).
+- **macOS**. If Antigravity starts without a working debugging port and without `--remote-debugging-port=0`, the HUD can relaunch it with the flag during the first 45 seconds, provided auto-relaunch is enabled and its retry limits allow it. For a manual launch, quit Antigravity completely and run the following command.
+
+  ```bash
+  open -a Antigravity --args --remote-debugging-port=0
+  ```
+
+- **Windows (PowerShell)**. Quit Antigravity completely. Replace the example path with the full path to your installed Antigravity executable and run the following command.
+
+  ```powershell
+  & 'C:\path\to\Antigravity.exe' '--remote-debugging-port=0'
+  ```
+
+- **Linux**. Quit Antigravity completely. Replace the example path with the full path to your installed Antigravity executable and run the following command.
+
+  ```bash
+  "/absolute/path/to/antigravity" --remote-debugging-port=0
+  ```
 
 ### Why `--remote-debugging-port=0` is needed
 
 Antigravity HUD mounts its Shadow DOM bar into the Electron renderer over the local Chrome DevTools Protocol (CDP) port listed in Antigravity's `DevToolsActivePort` file.
-
-- **On macOS (automatic cold-start relaunch)**: When Antigravity launches cold (within 45 seconds of startup) without `--remote-debugging-port=0`, the sidecar can gracefully relaunch `/Applications/Antigravity.app` once with `--remote-debugging-port=0` (protected by a 2-tier circuit breaker and never interrupts an active session running longer than 45s).
-- **Prefer manual launch or running on Windows/Linux?** Disable auto-relaunch via environment variable and launch Antigravity yourself:
-
-  ```bash
-  # macOS manual launch
-  open -a Antigravity --args --remote-debugging-port=0
-  ```
-
-  ```bash
-  # Disable macOS cold-start auto-relaunch
-  export ANTIGRAVITY_HUD_AUTO_RELAUNCH=0
-  ```
 
 ### Configuration (Environment Variables)
 
