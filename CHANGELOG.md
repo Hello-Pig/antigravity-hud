@@ -2,6 +2,17 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.0.3] - 2026-12-13
+
+### Fixed
+
+- **HUD not showing after the Antigravity language server 2.40 update**: the UI is now served over `http://127.0.0.1:<httpPort>` instead of `https://…:<httpsPort>`, and the injector only trusted the https origin, so every page was filtered out. The injector now accepts loopback origins (either protocol) on the ports declared in the daemon hub file.
+- **Speed reading inflated for thinking models**: speed now follows the industry-standard decode rate (output tokens ÷ streaming time, TTFT excluded, as in vLLM TPOT⁻¹ / GenAI-Perf ITL⁻¹). Streams shorter than 0.5s no longer report a decode rate (previously produced absurd values such as 98,083 tok/s); the end-to-end rate is shown instead.
+
+### Added
+
+- The sidecar log now records injector status changes (for example `no-page` with the accepted and seen origins) to make "HUD missing" diagnosable.
+
 ## [1.0.2] - 2026-12-03
 
 ### Fixed

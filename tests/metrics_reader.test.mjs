@@ -120,3 +120,41 @@ test('readMetricsFromDb separates cumulative session cacheHitPct from latest req
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('speed: standard decode speed (output / streaming, TTFT excluded); stream<0.5s reports none', () => {
+  const enc = n => {
+    const out = [];
+    let v = n;
+    while (v >= 0x80) { out.push((v & 0x7f) | 0x80); v = Math.floor(v / 128); }
+    out.push(v);
+    return Buffer.from(out);
+  };
+  const vf = (fn, val) => Buffer.concat([enc((fn << 3) | 0), enc(val)]);
+  const bf = (fn, buf) => Buffer.concat([enc((fn << 3) | 2), enc(buf.length), buf]);
+  const dur = sec => vf(1, sec);
+  const blob = ({ think, out, ttft, streaming }) => {
+    const usage = Buffer.concat([vf(2, 1000), vf(9, think), vf(10, out), vf(3, think + out)]);
+    return bf(1, Buffer.concat([bf(4, usage), bf(11, dur(ttft)), bf(12, dur(streaming))]));
+  };
+  const speedOf = params => {
+    const dir = mkdtempSync(join(tmpdir(), 'agy-hud-speed-'));
+    const dbPath = join(dir, 'c.db');
+    try {
+      const db = new DatabaseSync(dbPath);
+      db.exec('CREATE TABLE steps (idx INTEGER, step_type INTEGER, metadata BLOB);');
+      db.exec('CREATE TABLE gen_metadata (idx INTEGER, data BLOB);');
+      db.prepare('INSERT INTO gen_metadata VALUES (?, ?)').run(0, blob(params));
+      db.close();
+      return readMetricsFromDb(dbPath).speed;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  // plain: 900 tokens / 9s streaming = 100 tok/s (ttft excluded)
+  assert.equal(Math.round(speedOf({ think: 0, out: 900, ttft: 2, streaming: 9 }).streamTps), 100);
+  // thinking tokens count as output; standard decode speed = output / streaming (TTFT excluded)
+  assert.equal(Math.round(speedOf({ think: 800, out: 400, ttft: 8, streaming: 4 }).streamTps), 300);
+  // streaming ≈ 0: no decode speed reported (never 98083 tok/s)
+  const s = speedOf({ think: 16, out: 158, ttft: 10, streaming: 0 });
+  assert.equal(s.streamTps, null);
+});

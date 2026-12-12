@@ -368,9 +368,11 @@ export function readMetricsFromDb(dbPath) {
     if (ttft === null || streaming === null) continue;
     const duration = ttft + streaming;
     if (duration <= 0 || r.totalOutput <= 0) continue;
+    // Industry-standard decode speed (vLLM TPOT⁻¹ / GenAI-Perf ITL⁻¹): output tokens / (E2E − TTFT).
+    // Streams shorter than 0.5s are too short to be meaningful, so no decode speed is reported.
     speed = {
       tps: r.totalOutput / duration,
-      streamTps: streaming > 0 ? r.totalOutput / streaming : null,
+      streamTps: streaming >= 0.5 ? r.totalOutput / streaming : null,
       ttft,
       streaming,
       duration,

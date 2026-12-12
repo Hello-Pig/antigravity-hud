@@ -16,7 +16,12 @@ export function getPortFilePath(env = process.env) {
   return join(env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'Antigravity', 'DevToolsActivePort');
 }
 
-function resolveVerifiedOrigin(productRoots = [], env = process.env) {
+/**
+ * Origins the Antigravity UI may be served from, taken from the daemon hub file of this language server.
+ * The serving protocol/port is not a stable interface (https port on older builds, http port on LS 2.40+),
+ * so protocol is not pinned: any loopback origin on the hub's declared httpPort/httpsPort is accepted.
+ */
+export function resolveVerifiedOrigins(productRoots = [], env = process.env) {
   const address = env.ANTIGRAVITY_LS_ADDRESS;
   const match = /^(127\.0\.0\.1|localhost):([1-9]\d{0,4})$/.exec(address || '');
   if (!match) return null;
@@ -24,7 +29,10 @@ function resolveVerifiedOrigin(productRoots = [], env = process.env) {
     try {
       const hub = JSON.parse(readFileSync(join(root, 'daemon', `hub_${match[2]}.json`), 'utf8'));
       if (hub?.httpPort === Number(match[2]) && Number.isInteger(hub.httpsPort) && hub.httpsPort > 0 && hub.httpsPort <= 65535) {
-        return new URL(`https://127.0.0.1:${hub.httpsPort}`).origin;
+        return [...new Set([hub.httpsPort, hub.httpPort].flatMap(p => [
+          new URL(`https://127.0.0.1:${p}`).origin,
+          new URL(`http://127.0.0.1:${p}`).origin,
+        ]))];
       }
     } catch {
       // Ignore missing hub file and check next root
@@ -2263,7 +2271,7 @@ export function startBarInjector(getPayload, options = {}) {
       const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const targets = await res.json();
-      const verifiedOrigin = resolveVerifiedOrigin(options.productRoots, options.env);
+      const verifiedOrigins = resolveVerifiedOrigins(options.productRoots, options.env);
       const wsOrigin = new URL(`ws://127.0.0.1:${Number(port)}`).origin;
 
       cachedPages = targets.filter(t => {
@@ -2271,8 +2279,8 @@ export function startBarInjector(getPayload, options = {}) {
           return false;
         }
         const u = new URL(t.url);
-        if (verifiedOrigin) {
-          if (u.origin !== verifiedOrigin) return false;
+        if (verifiedOrigins) {
+          if (!verifiedOrigins.includes(u.origin)) return false;
         } else if (!['127.0.0.1', 'localhost'].includes(u.hostname)) {
           return false;
         }
@@ -2282,7 +2290,9 @@ export function startBarInjector(getPayload, options = {}) {
 
       lastListAt = now;
       status = cachedPages.length ? 'ok' : 'no-page';
-      lastStatusError = '';
+      lastStatusError = cachedPages.length ? '' : `no matching page; accepted origins: ${
+        verifiedOrigins ? verifiedOrigins.join(', ') : 'any loopback'}; seen: ${
+        targets.filter(t => t?.type === 'page').map(t => URL.canParse(t.url) ? new URL(t.url).origin : 'n/a').join(', ') || 'none'}`;
 
       const validIds = new Set(cachedPages.map(t => t.id));
       for (const [id, entry] of sockets) {

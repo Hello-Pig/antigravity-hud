@@ -76,3 +76,13 @@ relaunchCtrl = createAutoRelaunchController({
   getCdpStatus: () => injector.getStatus().status,
   portFilePath: getPortFilePath(),
 });
+
+// Surface injector problems in sidecar.log (only on change) so "HUD missing" is diagnosable.
+let lastLoggedStatus = '';
+setInterval(() => {
+  const { status, error, pages } = injector.getStatus();
+  const line = `${status}|${error}|${pages}`;
+  if (line === lastLoggedStatus || status === 'starting') return;
+  lastLoggedStatus = line;
+  console.log(`[antigravity-hud] injector status=${status} pages=${pages}${error ? ` detail=${error}` : ''}`);
+}, 10_000).unref();
