@@ -123,3 +123,38 @@ test('main bar and cumulative popover use session cumulative cache hit rate with
   }
   assert.ok(!code.includes('(${d.context?.cacheHitPct ?? 0}%)'), 'cumulative cached row should not show latest-only cacheHitPct');
 });
+
+test('defaults language from navigator.language when no saved preference exists', () => {
+  for (const token of ['navigator?.language', "sysLang.startsWith('zh') ? 'zh' : 'en'"]) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+});
+
+test('speed popover shows decode + overall speed, relabels short streams, and shows first-turn waiting hint', () => {
+  for (const token of [
+    'overallSpeed',
+    '含首字总速度',
+    'Overall (incl. TTFT)',
+    'firstTurnWaiting',
+    '生成中…',
+    'Thinking…',
+    'firstTurnHint',
+    'waitingFirstTurn',
+  ]) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+});
+
+test('dark theme contrast tokens and theme observer are wired and cleaned up on dispose', () => {
+  for (const token of [
+    ':host([data-theme="dark"])',
+    '--hud-ok-txt',
+    '--hud-warn-txt',
+    '--hud-crit-txt',
+    'detectDarkTheme',
+    'themeObserver.disconnect()',
+    'colorSchemeMql?.removeEventListener',
+  ]) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+});

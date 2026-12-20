@@ -58,7 +58,7 @@ export function normalizeQuotaGroups(groups = []) {
  */
 export function createQuotaClient(
   env = process.env,
-  { ttlMs = QUOTA_TTL_MS, forceMinGapMs = FORCE_MIN_GAP_MS, now = () => Date.now() } = {},
+  { ttlMs = QUOTA_TTL_MS, forceMinGapMs = FORCE_MIN_GAP_MS, now = () => Date.now(), onStatusChange = null } = {},
 ) {
   let cached = { groups: [] };
   let lastFetchMs = -Infinity;
@@ -66,11 +66,24 @@ export function createQuotaClient(
   let inflight = null;
   let inflightForce = false;
   let pendingForce = false;
+  let lastStatus = '';
+
+  function reportStatus(nextStatus, detail = '') {
+    if (nextStatus === lastStatus) return;
+    const prevStatus = lastStatus;
+    lastStatus = nextStatus;
+    try {
+      onStatusChange?.({ status: nextStatus, prevStatus, detail });
+    } catch {}
+  }
 
   async function loadQuota() {
     const lsAddr = env.ANTIGRAVITY_LS_ADDRESS;
     const csrf = env.ANTIGRAVITY_CSRF_TOKEN;
-    if (!lsAddr || !csrf) return cached;
+    if (!lsAddr || !csrf) {
+      reportStatus('missing-env', 'ANTIGRAVITY_LS_ADDRESS or ANTIGRAVITY_CSRF_TOKEN missing');
+      return cached;
+    }
 
     try {
       const res = await fetch(`http://${lsAddr}/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`, {
@@ -79,15 +92,22 @@ export function createQuotaClient(
         body: '{}',
         signal: AbortSignal.timeout(3000),
       });
-      if (!res.ok) return cached;
+      if (!res.ok) {
+        reportStatus(`http-${res.status}`, `HTTP ${res.status}`);
+        return cached;
+      }
       const data = await res.json();
       const rawGroups = data?.response?.groups ?? data?.groups;
       if (Array.isArray(rawGroups)) {
         cached = { groups: normalizeQuotaGroups(rawGroups) };
         lastFetchMs = now();
+        reportStatus('ok', `${cached.groups.length} group(s)`);
+      } else {
+        reportStatus('invalid-payload', 'missing groups array');
       }
       return cached;
-    } catch {
+    } catch (err) {
+      reportStatus('network-error', err?.message || 'fetch failed');
       return cached;
     }
   }

@@ -23,11 +23,11 @@
 
 ## Features
 
-- **Pure Stream Speedometer (`tok/s`)** — 260° open-bottom gauge (`0–1600 tok/s`) driven by asymmetric spring physics (`requestAnimationFrame` with automatic idle stop & `prefers-reduced-motion` support), plus a hover/pin popover with TTFT vs. streaming time breakdown.
+- **Decode & Overall Speedometer (`tok/s`)** — 260° open-bottom gauge (`0–1600 tok/s`) driven by asymmetric spring physics (`requestAnimationFrame` with automatic idle stop & `prefers-reduced-motion` support), first-turn `Thinking…` status feedback, and a hover/pin popover showing both Decode Speed (TTFT excluded) and Overall speed (incl. TTFT) alongside TTFT vs. streaming breakdown.
 - **Inline Context Meter & One-Click `/compact`** — Skeuomorphic 4-line paper-sheet icon tucked right inside the composer footer next to the Send button. Handles post-`/compact` pending estimates (`≈xx%`) and guards against unreliable `>100%` readings. At `>=85%`, an independent `/compact` pill appears — clicking it auto-inserts `/compact` when the composer is empty, or copies it to the clipboard otherwise.
 - **Session & Prompt Cache Insights** — Turn count, prompt cache hit rate, cumulative input/cached/thinking/reply tokens, and an estimated 5-minute cache warmth countdown.
 - **5h & Weekly Quota Capsule** — Compact 5-hour remaining capsule with a 1%-precision bottom micro progress line, weekly remaining indicator beside it, multi-pool breakdown popover, and a collapsible official `/automation` warmup schedule generator (auto-detects your local IANA timezone; one click auto-inserts into an empty composer or copies to the clipboard otherwise).
-- **Bilingual UI** — Instant `中文 / EN` toggle inside the Quota popover (persisted in `localStorage`).
+- **Bilingual & Theme-Aware UI** — Automatically follows your system language (`zh` / `en`) on first launch, with an instant `中文 / EN` toggle inside the Quota popover (persisted in `localStorage`) and high-contrast color tokens tuned for both Light and Dark themes.
 - **Low-Overhead & Gentle on Local Services** — Zero npm dependencies, isolated Shadow DOM + Top-Layer Popovers, 5-minute idle quota TTL with 10-second debounced turn-completion refresh, and full background-window throttling when the window is hidden.
 
 ---
@@ -118,6 +118,35 @@ Antigravity HUD mounts its Shadow DOM bar into the Electron renderer over the lo
 You can also disable auto-relaunch persistently by setting `"autoRelaunch": false` in:
 `~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/data/relaunch_state.json`
 
+### Updating
+
+Pull the latest changes in your cloned plugin directory, then toggle **Antigravity HUD** off and back on under **Customizations → Installed**:
+
+```bash
+# macOS / Linux
+git -C ~/.gemini/config/plugins/antigravity-hud pull --ff-only
+```
+
+```powershell
+# Windows (PowerShell)
+git -C "$env:USERPROFILE\.gemini\config\plugins\antigravity-hud" pull --ff-only
+```
+
+### Troubleshooting
+
+If the HUD does not appear after enabling, check the sidecar log:
+
+```bash
+tail -n 30 ~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/logs/sidecar.log
+```
+
+| Log status | Meaning & fix |
+| :--- | :--- |
+| `status=port-missing` / `cdp-unreachable` | Antigravity was launched without `--remote-debugging-port=0`. Quit Antigravity completely and relaunch with the flag (see Step 3). |
+| `status=no-page` | The CDP page origin did not match the verified local hub origins. The log prints `accepted` vs. `seen` origins — pull the latest plugin update if Antigravity changed its local port scheme. |
+| `status=ok pages=1 mounted=0` | Connected to the renderer, but the composer DOM selector was not found (e.g. you are on a screen without a composer, or an Antigravity UI update changed selectors). |
+| `quota status=http-...` / `network-error` | Local Language Server quota endpoint returned an error or was unreachable; the HUD retries automatically and logs `quota status=ok` upon recovery. |
+
 ### Uninstallation
 
 1. Disable or uninstall **Antigravity HUD** in Antigravity's **Plugins Manager**.
@@ -140,11 +169,12 @@ antigravity-hud/
 ├── sidecars/hud/
 │   ├── sidecar.json               # Headless sidecar manifest
 │   ├── server.mjs                 # Sidecar entry & payload orchestration
-│   ├── bar_injector.mjs           # Local CDP injector & Shadow DOM HUD runtime
+│   ├── bar_injector.mjs           # Local CDP injector & origin verification
+│   ├── hud_runtime.mjs            # In-page Shadow DOM HUD runtime & /automation builder
 │   ├── metrics_reader.mjs         # Read-only SQLite + protobuf metrics parser
 │   ├── quota_client.mjs           # Cached/debounced local LS quota client
 │   └── auto_relaunch.mjs          # Optional macOS cold-start relaunch helper
-└── tests/                         # Built-in node:test unit tests (38 tests)
+└── tests/                         # Built-in node:test suite (47 tests, incl. real-DOM smoke test)
 ```
 
 ---

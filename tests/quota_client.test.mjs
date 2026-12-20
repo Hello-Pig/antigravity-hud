@@ -133,3 +133,47 @@ test('idle polls honor 5-minute TTL and rapid force calls coalesce with 10s trai
     globalThis.fetch = origFetch;
   }
 });
+
+test('onStatusChange reports failures and recovery without spamming duplicate states', async () => {
+  const origFetch = globalThis.fetch;
+  let fakeNow = 50_000;
+  let mode = 'http500';
+  const events = [];
+  globalThis.fetch = async () => {
+    if (mode === 'http500') return { ok: false, status: 500 };
+    if (mode === 'badjson') return { ok: true, json: async () => ({ unexpected: true }) };
+    if (mode === 'neterr') throw new Error('ECONNREFUSED');
+    return {
+      ok: true,
+      json: async () => ({ groups: [group('Gemini Models', [{ window: '5h', remainingFraction: 0.8 }])] }),
+    };
+  };
+  try {
+    const missingEnvEvents = [];
+    const noEnvClient = createQuotaClient({}, { now: () => fakeNow, onStatusChange: ev => missingEnvEvents.push(ev.status) });
+    await noEnvClient();
+    fakeNow += 15_000;
+    await noEnvClient();
+    assert.deepEqual(missingEnvEvents, ['missing-env']);
+
+    const client = createQuotaClient(
+      { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1', ANTIGRAVITY_CSRF_TOKEN: 't' },
+      { now: () => fakeNow, onStatusChange: ev => events.push(ev.status) },
+    );
+    await client();
+    fakeNow += 15_000;
+    await client(); // same http-500 should not re-emit
+    mode = 'badjson';
+    fakeNow += 15_000;
+    await client();
+    mode = 'neterr';
+    fakeNow += 15_000;
+    await client();
+    mode = 'ok';
+    fakeNow += 15_000;
+    await client();
+    assert.deepEqual(events, ['http-500', 'invalid-payload', 'network-error', 'ok']);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

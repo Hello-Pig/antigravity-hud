@@ -24,7 +24,12 @@ function installProcessGuards(onStop) {
 const MAX_CONV_SIGS = 64;
 const conversationDirs = resolveConversationDirs();
 const readConversation = createMetricsReader(conversationDirs);
-const fetchQuota = createQuotaClient();
+const fetchQuota = createQuotaClient(process.env, {
+  onStatusChange: ({ status, prevStatus, detail }) => {
+    if (status === 'ok' && !prevStatus) return;
+    console.log(`[antigravity-hud] quota status=${status}${detail ? ` detail=${detail}` : ''}`);
+  },
+});
 const lastStepSigByConv = new Map();
 
 async function buildPayload(convId) {
@@ -80,9 +85,9 @@ relaunchCtrl = createAutoRelaunchController({
 // Surface injector problems in sidecar.log (only on change) so "HUD missing" is diagnosable.
 let lastLoggedStatus = '';
 setInterval(() => {
-  const { status, error, pages } = injector.getStatus();
-  const line = `${status}|${error}|${pages}`;
+  const { status, error, pages, mounted } = injector.getStatus();
+  const line = `${status}|${error}|${pages}|${mounted}`;
   if (line === lastLoggedStatus || status === 'starting') return;
   lastLoggedStatus = line;
-  console.log(`[antigravity-hud] injector status=${status} pages=${pages}${error ? ` detail=${error}` : ''}`);
+  console.log(`[antigravity-hud] injector status=${status} pages=${pages} mounted=${mounted}${error ? ` detail=${error}` : ''}`);
 }, 10_000).unref();

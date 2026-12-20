@@ -23,11 +23,11 @@
 
 ## 核心特性
 
-- **实时吐字速度表（`tok/s`）** — 260° 汽车仪表风格刻度盘（`0–1600 tok/s`），采用非对称阻尼弹簧物理动效（静置自动休眠并支持 `prefers-reduced-motion`），悬浮或点击钉住可查看首字延迟（TTFT）与流式耗时拆分。
+- **实时吐字速度表（`tok/s`）** — 260° 汽车仪表风格刻度盘（`0–1600 tok/s`），采用非对称阻尼弹簧物理动效（静置自动休眠并支持 `prefers-reduced-motion`），新对话首轮支持 `生成中…` 状态提示，悬浮或点击钉住可同时查看纯吐字速度（不含 TTFT）、含首字总速度与耗时拆分。
 - **输入框内联上下文指示器 + 一键 `/compact`** — 拟物折角纸张图标直接嵌入输入框底栏发送按钮左侧（4 行从上到下、从左到右按 5% 步进填充），支持 `/compact` 后待校准估算（`≈xx%`）与异常超窗保护。占用达到 `>=85%` 时出现独立的 `/compact` 快捷按钮：输入框为空时**自动填入**，非空时自动回退为**复制到剪贴板**。
 - **会话与缓存统计** — 展示对话轮数、Prompt 缓存命中率、累计输入/缓存/思考/回复 Token 拆解，以及估算的 5 分钟缓存保活窗口倒计时。
 - **5h 与本周额度胶囊** — 紧凑的 5 小时剩余额度胶囊（含 1% 精度底部微进度条）+ 并排周剩百分比；浮层展示全模型池剩余进度，内置默认折叠的官方 `/automation` 定时预热命令生成器（自动识别本机 IANA 时区，点击后对话框为空自动填入并收起浮层，非空时自动复制到剪贴板）。
-- **中英文双语切换** — 在额度浮层底部一键切换 `中文 / EN`（持久化保存至 `localStorage`）。
+- **双语自适应与深浅主题调色** — 首次启用自动跟随系统语言（中文 / 英文），可在额度浮层底部随时切换 `中文 / EN`（持久化保存至 `localStorage`），并为浅色与深色模式分别配置了高对比度语义色阶。
 - **低开销与温和请求策略** — 零 npm 外部依赖，双 Shadow DOM + 顶层 Popover 完全隔离宿主样式；配额查询采用 5 分钟静默 TTL + 10 秒尾随防抖事件刷新，窗口隐藏时自动暂停一切读写与推送。
 
 ---
@@ -117,6 +117,35 @@ Antigravity HUD 通过 Electron 本机调试端口（`DevToolsActivePort`）向�
 
 也可以在 `~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/data/relaunch_state.json` 中将 `"autoRelaunch"` 设为 `false` 持久化关闭。
 
+### 升级更新
+
+在插件目录拉取最新代码后，到 **Customizations → Installed** 中将 **Antigravity HUD** 关闭再重新开启即可热重载：
+
+```bash
+# macOS / Linux
+git -C ~/.gemini/config/plugins/antigravity-hud pull --ff-only
+```
+
+```powershell
+# Windows (PowerShell)
+git -C "$env:USERPROFILE\.gemini\config\plugins\antigravity-hud" pull --ff-only
+```
+
+### 故障排查
+
+如果启用后界面没有出现 HUD，可先查看 sidecar 日志定位原因：
+
+```bash
+tail -n 30 ~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/logs/sidecar.log
+```
+
+| 日志状态 | 含义与处理方式 |
+| :--- | :--- |
+| `status=port-missing` / `cdp-unreachable` | Antigravity 启动时未开启 `--remote-debugging-port=0`。请彻底退出后按第三步带参重启。 |
+| `status=no-page` | 渲染页来源与本地 hub 声明不匹配，日志会列出 `accepted` 与 `seen` 来源；若刚升级过 Antigravity，请拉取本插件最新版本。 |
+| `status=ok pages=1 mounted=0` | 已连上页面但未找到输入框 DOM（例如当前处于无输入框页面，或 Antigravity 新版本改动了界面结构）。 |
+| `quota status=http-...` / `network-error` | 本机 Language Server 额度接口返回异常或暂不可达；插件会自动重试，恢复后会记录 `quota status=ok`。 |
+
 ### 卸载
 
 1. 在 Antigravity 的 **Plugins Manager** 中关闭或卸载 **Antigravity HUD**。
@@ -139,11 +168,12 @@ antigravity-hud/
 ├── sidecars/hud/
 │   ├── sidecar.json               # 无界面后台 sidecar 配置
 │   ├── server.mjs                 # sidecar 主入口与载荷编排
-│   ├── bar_injector.mjs           # 本机 CDP 注入器与前端 HUD 运行时
+│   ├── bar_injector.mjs           # 本机 CDP 注入器与来源校验
+│   ├── hud_runtime.mjs            # 页面内 Shadow DOM HUD 运行时与 /automation 生成器
 │   ├── metrics_reader.mjs         # 只读 SQLite + Protobuf 指标解析
 │   ├── quota_client.mjs           # 5 分钟 TTL + 10 秒防抖的本机配额客户端
 │   └── auto_relaunch.mjs          # macOS 可选冷启动带参重拉控制器
-└── tests/                         # 原生 node:test 单元测试（38 个用例）
+└── tests/                         # 原生 node:test 测试套件（47 个用例，含真 DOM 冒烟测试）
 ```
 
 ---

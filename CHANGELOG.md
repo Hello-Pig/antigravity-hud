@@ -2,6 +2,25 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.0.4] - 2026-12-20
+
+### Added
+
+- **Automatic system language detection**: defaults to Chinese or English from `navigator.language` on first launch when no saved preference exists.
+- **Speed popover clarity & first-turn feedback**: displays both **Decode Speed** (TTFT excluded) and **Overall (incl. TTFT)** speed, stops mislabeling short streams (`<0.5s`) as decode speed, and shows a lightweight `Thinking…` / `生成中…` indicator while the first reply of a new conversation is still generating.
+- **High-contrast Dark theme palette**: semantic status colors (`--hud-ok-txt`, `--hud-warn-txt`, `--hud-crit-txt`) automatically adapt to Light and Dark themes via live `themeObserver` tracking.
+- **Better diagnostics**: tracks mounted page count (`mounted`) in `sidecar.log` when a page connects without matching composer selectors, and logs local Language Server quota failures and recoveries without spamming duplicate states.
+- **Real-DOM smoke test**: added a headless Chrome smoke test (`tests/hud_dom_smoke.test.mjs`) verifying Shadow DOM mounting, live theme switching, speed/cache popovers, `/compact` insertion, and clean `dispose()`.
+
+### Fixed
+
+- **HTTP-only daemon hub files**: `resolveVerifiedOrigins` now accepts hub files that only declare `httpPort` (without `httpsPort`) and verifies both `127.0.0.1` and `localhost` loopback origins.
+
+### Changed
+
+- Split the monolithic injector into `sidecars/hud/bar_injector.mjs` (CDP injector & origin verification) and `sidecars/hud/hud_runtime.mjs` (in-page Shadow DOM runtime) with full backward-compatible exports.
+- Refreshed all localized 2× preview screenshots and added **Updating** and **Troubleshooting** sections to `README.md` and `README.zh-CN.md`.
+
 ## [1.0.3] - 2026-12-13
 
 ### Fixed
