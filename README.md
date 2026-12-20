@@ -174,7 +174,7 @@ antigravity-hud/
 │   ├── metrics_reader.mjs         # Read-only SQLite + protobuf metrics parser
 │   ├── quota_client.mjs           # Cached/debounced local LS quota client
 │   └── auto_relaunch.mjs          # Optional macOS cold-start relaunch helper
-└── tests/                         # Built-in node:test suite (47 tests, incl. real-DOM smoke test)
+└── tests/                         # Built-in node:test suite (48 tests, incl. real-DOM smoke test)
 ```
 
 ---

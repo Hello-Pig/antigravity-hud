@@ -110,6 +110,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
   const I18N = {
     zh: {
+      turnUnitSingle: '轮',
       turnUnit: '轮',
       cachePrefix: '缓存 ',
       ctxLabel: '上下文',
@@ -143,7 +144,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       cumCached: '缓存读取',
       latestCacheHit: '最近请求命中',
       cumThinking: '累计思考',
-      cumReply: '累计输出',
+      cumReply: '累计回复',
       reqCount: '请求次数',
       ctxTitle: '上下文窗口',
       turn0: '首轮输入',
@@ -159,6 +160,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       langLabel: '显示语言',
       copied: '已复制 ✓',
       inserted: '已填入 ✓',
+      pinTip: '点击钉住浮层',
       unpinTip: '已钉住，点击取消',
       pinnedLabel: '已钉住',
       schedToggle: '定时预热配置 (/automation)',
@@ -172,11 +174,12 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       schedInvalid: '请输入有效时间（如 08:30, 13:45）',
       schedCopyBtn: '填入 /automation 指令',
       schedCopyTitle: '对话框为空时自动填入，非空时复制到剪贴板',
-      schedCopiedBtn: '已复制 ✓ 对话框非空，可手动粘贴',
+      schedCopiedBtn: '已复制 ✓（输入框非空）',
     },
     en: {
+      turnUnitSingle: ' turn',
       turnUnit: ' turns',
-      cachePrefix: 'Hit ',
+      cachePrefix: 'Cache ',
       ctxLabel: 'Ctx',
       fiveHoursLeftPrefix: '5h',
       fiveHoursCritPrefix: '5h left',
@@ -224,6 +227,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       langLabel: 'Language',
       copied: 'Copied ✓',
       inserted: 'Inserted ✓',
+      pinTip: 'Click to pin popover',
       unpinTip: 'Pinned, click to unpin',
       pinnedLabel: 'Pinned',
       schedToggle: 'Warmup Schedule (/automation)',
@@ -237,7 +241,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       schedInvalid: 'Enter valid HH:MM times (e.g. 08:30, 13:45)',
       schedCopyBtn: 'Insert /automation command',
       schedCopyTitle: 'Auto-inserts when chat input is empty; copies to clipboard otherwise',
-      schedCopiedBtn: 'Copied ✓ Paste manually',
+      schedCopiedBtn: 'Copied ✓ (input not empty)',
     },
   };
 
@@ -319,6 +323,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     return s >= 10 ? `${s.toFixed(1)}s` : `${s.toFixed(2)}s`;
   };
 
+  const fmtBarSpeed = tps => (Number(tps.toFixed(1)) >= 100 ? String(Math.round(tps)) : tps.toFixed(1));
+  const fmtTurns = (n, t) => `${n}${Number(n) === 1 ? t.turnUnitSingle : t.turnUnit}`;
+
   const fmtReset = (iso, lang) => {
     if (!iso) return '';
     const ms = new Date(iso).getTime() - Date.now();
@@ -340,12 +347,20 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
   const detectDarkTheme = () => {
     const cls = `${document.documentElement?.className || ''} ${document.body?.className || ''}`;
-    if (/\b(dark|theme-dark|dark-theme)\b/i.test(cls)) return true;
-    if (/\b(light|theme-light|light-theme)\b/i.test(cls)) return false;
-    const scheme = document.documentElement?.dataset?.theme || document.body?.dataset?.theme || '';
-    if (/dark/i.test(scheme)) return true;
-    if (/light/i.test(scheme)) return false;
+    const tokens = new Set(cls.toLowerCase().split(/\s+/).filter(Boolean));
+    if (tokens.has('dark') || tokens.has('theme-dark') || tokens.has('dark-theme')) return true;
+    if (tokens.has('light') || tokens.has('theme-light') || tokens.has('light-theme')) return false;
+    const scheme = String(document.documentElement?.dataset?.theme || document.body?.dataset?.theme || '').trim().toLowerCase();
+    if (scheme === 'dark' || scheme === 'theme-dark') return true;
+    if (scheme === 'light' || scheme === 'theme-light') return false;
     return Boolean(window.matchMedia?.('(prefers-color-scheme: dark)')?.matches);
+  };
+
+  const FIRST_TURN_WAIT_MS = 300_000;
+  const isWaitingFirstTurn = d => {
+    if (!d || d.speed || !(d.turnsCount > 0) || d.requestCount !== 0 || !d.lastStepEpochMs) return false;
+    const elapsed = Date.now() - d.lastStepEpochMs;
+    return elapsed >= 0 && elapsed < FIRST_TURN_WAIT_MS;
   };
 
   const quotaTier = pct => (pct <= 0 ? 'empty' : pct <= 10 ? 'crit' : pct <= 25 ? 'warn' : 'ok');
@@ -463,31 +478,51 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
   const Q5_PILL_HTML = `
     <span class="mb-q5-pill" data-el="q5Pill" data-tier="ok">
       <span class="mb-q5-lbl" data-el="q5Lbl">5h 剩</span>
-      <span class="mb-q5-pct mb-mono" data-el="q5Pct">100%</span>
-      <span class="mb-q5-reset mb-mono" data-el="q5Reset" hidden></span>
+      <span class="mb-q5-pct mb-num" data-el="q5Pct">100%</span>
+      <span class="mb-q5-reset mb-num" data-el="q5Reset" hidden></span>
       <span class="mb-q5-track" aria-hidden="true"><span class="mb-q5-fill" data-el="q5Fill"></span></span>
     </span>
   `;
 
   const THEME_VARS_CSS = `
       :host {
+        --hud-fg: var(--foreground, #18181b);
         --hud-ok-txt: #059669;
         --hud-warn-txt: #d97706;
         --hud-crit-txt: #dc2626;
         --hud-warn-lbl: #b45309;
         --hud-crit-lbl: #be123c;
+        --hud-muted: color-mix(in srgb, var(--foreground, #71717a) 58%, transparent);
+        --hud-subval: color-mix(in srgb, var(--hud-fg) 78%, transparent);
+        --hud-pill-hi: color-mix(in srgb, #ffffff 22%, transparent);
+        --hud-pop-shadow:
+          0 0 0 0.5px color-mix(in srgb, var(--foreground, #71717a) 8%, transparent),
+          0 10px 28px -6px rgba(0, 0, 0, 0.16),
+          0 2px 6px -1px rgba(0, 0, 0, 0.06);
       }
       :host([data-theme="dark"]) {
+        --hud-fg: var(--foreground, #e4e4e7);
         --hud-ok-txt: #34d399;
         --hud-warn-txt: #fbbf24;
         --hud-crit-txt: #f87171;
         --hud-warn-lbl: #fcd34d;
         --hud-crit-lbl: #fda4af;
+        --hud-muted: color-mix(in srgb, var(--hud-fg) 66%, transparent);
+        --hud-subval: color-mix(in srgb, var(--hud-fg) 86%, transparent);
+        --hud-pill-hi: rgba(255, 255, 255, 0.09);
+        --hud-pop-shadow:
+          inset 0 0.5px 0 rgba(255, 255, 255, 0.08),
+          0 0 0 0.5px rgba(255, 255, 255, 0.07),
+          0 16px 36px -8px rgba(0, 0, 0, 0.45),
+          0 4px 10px -2px rgba(0, 0, 0, 0.28);
       }
   `;
 
   const SHARED_INLINE_CSS = `
       * { box-sizing: border-box; }
+      .mb-num {
+        font-variant-numeric: tabular-nums;
+      }
       .mb-mono {
         font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
         font-variant-numeric: tabular-nums;
@@ -514,9 +549,20 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         .mb-compact:active { transform: scale(0.98); }
       }
       .mb-val {
-        color: color-mix(in srgb, var(--foreground, #18181b) 88%, transparent);
+        color: color-mix(in srgb, var(--hud-fg) 90%, transparent);
+        font-weight: 550;
+      }
+      .mb-subval {
+        color: var(--hud-subval);
         font-weight: 500;
       }
+      .mb-unit {
+        font-size: 10px;
+        opacity: 0.6;
+        margin-left: -2px;
+      }
+      .mb-unit[hidden] { display: none; }
+      .mb-sep { opacity: 0.55; }
   `;
 
   const SHARED_CTX_CSS = `
@@ -571,7 +617,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         border-radius: 5px;
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 12%, transparent);
         background: color-mix(in srgb, var(--foreground, #71717a) 5.5%, transparent);
-        box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 18%, transparent);
+        box-shadow: inset 0 1px 0 var(--hud-pill-hi);
         transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
       }
       .mb-q5-pill[hidden] { display: none; }
@@ -604,7 +650,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       .mb-q5-pct {
         font-size: 11px;
         font-weight: 600;
-        color: var(--foreground, #18181b);
+        color: var(--hud-fg);
       }
       .mb-q5-reset {
         font-size: 10px;
@@ -621,14 +667,14 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       .mb-q5-pill[data-tier="crit"] {
         background: linear-gradient(180deg, color-mix(in srgb, #f43f5e 14%, transparent), color-mix(in srgb, #e11d48 9%, transparent));
         border-color: color-mix(in srgb, #f43f5e 38%, transparent);
-        box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent), 0 1px 3px rgba(225, 29, 72, 0.12);
+        box-shadow: inset 0 1px 0 var(--hud-pill-hi), 0 1px 3px rgba(225, 29, 72, 0.12);
       }
       .mb-q5-pill[data-tier="crit"] .mb-q5-lbl { color: color-mix(in srgb, var(--hud-crit-lbl, #be123c) 85%, var(--foreground, #18181b)); }
       .mb-q5-pill[data-tier="crit"] .mb-q5-pct { color: var(--hud-crit-txt, #dc2626); font-weight: 700; }
       .mb-q5-pill[data-tier="empty"] {
         background: linear-gradient(180deg, color-mix(in srgb, #ef4444 18%, transparent), color-mix(in srgb, #dc2626 12%, transparent));
         border-color: color-mix(in srgb, #ef4444 45%, transparent);
-        box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 26%, transparent), 0 1px 4px rgba(220, 38, 38, 0.16);
+        box-shadow: inset 0 1px 0 var(--hud-pill-hi), 0 1px 4px rgba(220, 38, 38, 0.16);
       }
       .mb-q5-pill[data-tier="empty"] .mb-q5-lbl { color: var(--hud-crit-txt, #dc2626); font-weight: 650; }
       .mb-q5-pill[data-tier="empty"] .mb-q5-pct { display: none; }
@@ -661,9 +707,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       }
     </style>
     <div class="mb-ctx-wrap">
-      <div class="mb-seg mb-seg-ctx-inline" data-key="ctx" tabindex="0" role="button">
+      <div class="mb-seg mb-seg-ctx-inline" data-key="ctx" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false">
         ${CTX_SVG_HTML}
-        <span class="mb-val mb-mono" data-el="ctxPct">0%</span>
+        <span class="mb-val mb-num" data-el="ctxPct">0%</span>
       </div>
       <button type="button" class="mb-compact" data-el="compact" title="/compact">/compact</button>
     </div>
@@ -681,6 +727,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         font-variant-numeric: tabular-nums;
         user-select: none;
       }
+      .mb-num {
+        font-variant-numeric: tabular-nums;
+      }
       .mb-mono {
         font-family: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
         font-variant-numeric: tabular-nums;
@@ -690,11 +739,11 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        height: 27px;
-        padding: 2px 4px 0;
+        height: 28px;
+        padding: 3px 12px 0;
         font-size: 11px;
         line-height: 16px;
-        color: color-mix(in srgb, var(--foreground, #71717a) 58%, transparent);
+        color: var(--hud-muted);
         overflow: hidden;
         white-space: nowrap;
       }
@@ -738,9 +787,20 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         .mb-compact:active { transform: scale(0.98); }
       }
       .mb-val {
-        color: color-mix(in srgb, var(--foreground, #18181b) 88%, transparent);
+        color: color-mix(in srgb, var(--hud-fg) 90%, transparent);
+        font-weight: 550;
+      }
+      .mb-subval {
+        color: var(--hud-subval);
         font-weight: 500;
       }
+      .mb-unit {
+        font-size: 10px;
+        opacity: 0.6;
+        margin-left: -2px;
+      }
+      .mb-unit[hidden] { display: none; }
+      .mb-sep { opacity: 0.55; }
       .mb-div {
         width: 1px;
         height: 11px;
@@ -764,6 +824,15 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       }
       .mb-gauge[data-streaming="true"] .mb-gauge-hub {
         fill: #10b981;
+      }
+      @keyframes mbHubPulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .mb-gauge[data-waiting="true"] .mb-gauge-hub {
+          animation: mbHubPulse 1.8s ease-in-out infinite;
+        }
       }
       ${SHARED_CTX_CSS}
 
@@ -791,8 +860,11 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         @container (max-width: 580px) {
           .mb-turns, .mb-ctx-lbl { display: none; }
         }
+        @container (max-width: 460px) {
+          .mb-qwk-sub { display: none; }
+        }
         @container (max-width: 400px) {
-          .mb-seg-total, .mb-div-total, .mb-qwk-sub { display: none; }
+          .mb-seg-total, .mb-div-total { display: none; }
         }
       }
 
@@ -809,11 +881,8 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         background: color-mix(in srgb, var(--card, #ffffff) 94%, transparent);
         backdrop-filter: blur(20px);
         -webkit-backdrop-filter: blur(20px);
-        box-shadow:
-          0 0 0 0.5px color-mix(in srgb, var(--foreground, #71717a) 8%, transparent),
-          0 10px 28px -6px rgba(0, 0, 0, 0.16),
-          0 2px 6px -1px rgba(0, 0, 0, 0.06);
-        color: var(--foreground, #18181b);
+        box-shadow: var(--hud-pop-shadow);
+        color: var(--hud-fg);
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
         font-size: 12px;
         line-height: 1.45;
@@ -894,6 +963,15 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         color: var(--foreground, #18181b);
       }
       .mb-pin-btn svg { width: 10px; height: 10px; }
+      .mb-pin-idle {
+        padding: 2.5px 4px;
+        background: transparent;
+        opacity: 0.4;
+      }
+      .mb-pin-idle:hover {
+        opacity: 0.95;
+        background: color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
+      }
       .mb-row {
         display: flex;
         justify-content: space-between;
@@ -924,7 +1002,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       .mb-pool:first-of-type { border-top: none; padding-top: 0; }
       .mb-pool-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; margin-bottom: 5px; font-size: 11.5px; }
       .mb-badge { font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, #10b981 14%, transparent); color: var(--hud-ok-txt, #059669); }
-      .mb-qrow { display: grid; grid-template-columns: 52px 1fr 118px; align-items: center; gap: 10px; font-size: 11px; margin: 4px 0; }
+      .mb-qrow { display: grid; grid-template-columns: 64px 1fr minmax(108px, auto); align-items: center; gap: 10px; font-size: 11px; margin: 4px 0; }
       .mb-qlabel { opacity: 0.74; white-space: nowrap; }
       .mb-qbar { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--foreground, #71717a) 11%, transparent); overflow: hidden; }
       .mb-qfill { height: 100%; border-radius: 999px; transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -1091,8 +1169,8 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     <div class="mb-host-inner">
       <div class="mb-wrap" data-el="wrap" data-solo="false">
         <div class="mb-group mb-group-left">
-          <div class="mb-seg" data-key="speed" tabindex="0" role="button" hidden>
-            <svg class="mb-gauge" data-el="gauge" data-streaming="false" viewBox="0 0 18 16" aria-hidden="true">
+          <div class="mb-seg" data-key="speed" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+            <svg class="mb-gauge" data-el="gauge" data-streaming="false" data-waiting="false" viewBox="0 0 18 16" aria-hidden="true">
               <path d="M 3.87 13.11 A 6.7 6.7 0 1 1 14.13 13.11" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="1.7" stroke-linecap="round"/>
               <path class="mb-gauge-arc" data-el="gaugeArc" d="M 3.87 13.11 A 6.7 6.7 0 1 1 14.13 13.11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-dasharray="${GAUGE_L.toFixed(2)}" stroke-dashoffset="${GAUGE_L.toFixed(2)}" stroke-opacity="0"/>
               <g class="mb-gauge-needle" data-el="gaugeNeedle" style="transform:rotate(-126deg)">
@@ -1100,27 +1178,28 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
               </g>
               <circle class="mb-gauge-hub" data-el="gaugeHub" cx="9" cy="8.8" r="1.45" fill="currentColor"/>
             </svg>
-            <span class="mb-val mb-mono" data-el="speedVal">--</span>
-            <span class="mb-turns">· <span data-el="turns">--</span></span>
+            <span class="mb-val mb-num" data-el="speedVal">--</span>
+            <span class="mb-unit" data-el="speedUnit" hidden>tok/s</span>
+            <span class="mb-turns"><span class="mb-sep">·</span> <span data-el="turns">--</span></span>
           </div>
           <span class="mb-div mb-div-total" data-el="divTotal" hidden></span>
-          <div class="mb-seg mb-seg-total" data-key="total" tabindex="0" role="button" hidden>
-            <span data-el="cacheTxt">缓存 0%</span>
-            <span>·</span>
-            <span class="mb-mono" data-el="totalVal">0</span>
+          <div class="mb-seg mb-seg-total" data-key="total" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" hidden>
+            <span data-el="cacheTxt"><span data-el="cacheLbl">缓存 </span><span class="mb-num mb-subval" data-el="cachePct">0%</span></span>
+            <span class="mb-sep">·</span>
+            <span class="mb-num mb-subval" data-el="totalVal">0</span>
           </div>
         </div>
         <div class="mb-group">
-          <div class="mb-seg" data-key="ctx" tabindex="0" role="button" hidden>
+          <div class="mb-seg" data-key="ctx" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" hidden>
             ${CTX_SVG_HTML}
             <span class="mb-ctx-lbl" data-el="ctxLbl">上下文</span>
-            <span class="mb-val mb-mono" data-el="ctxPct">0%</span>
+            <span class="mb-val mb-num" data-el="ctxPct">0%</span>
           </div>
           <button type="button" class="mb-compact" data-el="compact" title="/compact">/compact</button>
           <span class="mb-div" data-el="divQuota" hidden></span>
-          <div class="mb-seg mb-seg-quota" data-key="quota" tabindex="0" role="button" hidden>
+          <div class="mb-seg mb-seg-quota" data-key="quota" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" hidden>
             ${Q5_PILL_HTML}
-            <span class="mb-qwk-sub mb-mono" data-el="qWk"></span>
+            <span class="mb-qwk-sub mb-num" data-el="qWk"></span>
           </div>
         </div>
       </div>
@@ -1154,6 +1233,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
   const closePopover = async () => {
     state.schedOpen = false;
+    popEl.dataset.pinned = 'false';
     if (!isPopOpen()) return;
     popEl.dataset.switching = 'false';
     if (!supportsTopLayerExit()) {
@@ -1222,7 +1302,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     const svgPin = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
     const pinHtml = isPinned
       ? `<button type="button" class="mb-pin-btn" data-action="unpin" title="${esc(t.unpinTip)}">${svgPin}<span>${t.pinnedLabel}</span></button>`
-      : '';
+      : `<button type="button" class="mb-pin-btn mb-pin-idle" data-action="pin" data-key="${esc(key)}" title="${esc(t.pinTip)}" aria-label="${esc(t.pinTip)}">${svgPin}</button>`;
 
     if (key === 'speed' && d.speed) {
       const sp = d.speed;
@@ -1232,26 +1312,26 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       const headlineVal = hasDecode ? `${sp.streamTps.toFixed(1)} tok/s` : `${sp.tps.toFixed(1)} tok/s`;
       const overallVal = `${sp.tps.toFixed(1)} tok/s`;
       const speedRows = hasDecode
-        ? `<div class="mb-row"><span class="mb-k">${t.streamSpeed}</span><span class="mb-v mb-mono">${headlineVal}</span></div>
-           <div class="mb-row"><span class="mb-k">${t.overallSpeed}</span><span class="mb-v mb-mono">${overallVal}</span></div>`
-        : `<div class="mb-row"><span class="mb-k">${t.overallSpeed}</span><span class="mb-v mb-mono">${overallVal}</span></div>`;
+        ? `<div class="mb-row"><span class="mb-k">${t.streamSpeed}</span><span class="mb-v mb-num">${headlineVal}</span></div>
+           <div class="mb-row"><span class="mb-k">${t.overallSpeed}</span><span class="mb-v mb-num">${overallVal}</span></div>`
+        : `<div class="mb-row"><span class="mb-k">${t.overallSpeed}</span><span class="mb-v mb-num">${overallVal}</span></div>`;
       return `
-        <div class="mb-pop-title"><span>${t.speedTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-mono">${headlineVal}</span>${pinHtml}</span></div>
+        <div class="mb-pop-title"><span>${t.speedTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-num">${headlineVal}</span>${pinHtml}</span></div>
         <div class="mb-bar-track">
           <div class="mb-bar-seg" style="width:${ttftPct}%;background:#f59e0b"></div>
           <div class="mb-bar-seg" style="width:${100 - ttftPct}%;background:#10b981"></div>
         </div>
         ${speedRows}
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#f59e0b"></i>${t.ttft}</span><span class="mb-v mb-mono">${fmtSec(sp.ttft)} (${ttftPct}%)</span></div>
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#10b981"></i>${t.streaming}</span><span class="mb-v mb-mono">${fmtSec(sp.streaming)} (${100 - ttftPct}%)</span></div>
-        <div class="mb-row"><span class="mb-k">${t.duration}</span><span class="mb-v mb-mono">${fmtSec(sp.duration)}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.thisOutput}</span><span class="mb-v mb-mono">${fmtTok(sp.output)} (${t.thinkLabel} ${fmtTok(sp.thinking)} / ${t.replyLabel} ${fmtTok(sp.reply)})</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#f59e0b"></i>${t.ttft}</span><span class="mb-v mb-num">${fmtSec(sp.ttft)} (${ttftPct}%)</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#10b981"></i>${t.streaming}</span><span class="mb-v mb-num">${fmtSec(sp.streaming)} (${100 - ttftPct}%)</span></div>
+        <div class="mb-row"><span class="mb-k">${t.duration}</span><span class="mb-v mb-num">${fmtSec(sp.duration)}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.thisOutput}</span><span class="mb-v mb-num">${fmtTok(sp.output)} (${t.thinkLabel} ${fmtTok(sp.thinking)} / ${t.replyLabel} ${fmtTok(sp.reply)})</span></div>
       `;
     }
 
-    if (key === 'speed' && !d.speed && d.turnsCount > 0 && d.requestCount === 0) {
+    if (key === 'speed' && isWaitingFirstTurn(d)) {
       return `
-        <div class="mb-pop-title"><span>${t.speedTitle}</span>${pinHtml ? `<span class="mb-pop-title-r">${pinHtml}</span>` : ''}</div>
+        <div class="mb-pop-title"><span>${t.speedTitle}</span><span class="mb-pop-title-r">${pinHtml}</span></div>
         <div class="mb-hint-note">${t.firstTurnHint}</div>
       `;
     }
@@ -1261,23 +1341,23 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       const cumCachePct = resolveSessionCacheHitPct(d);
       const latestCachePct = Number.isFinite(d.context?.cacheHitPct) ? clampPct(d.context.cacheHitPct) : 0;
       const latestHitRow = d.requestCount > 0 && d.context?.used > 0
-        ? `<div class="mb-row"><span class="mb-k">${t.latestCacheHit}</span><span class="mb-v mb-mono"${latestCachePct === 0 ? ' style="opacity:0.6"' : ''}>${latestCachePct}%</span></div>`
+        ? `<div class="mb-row"><span class="mb-k">${t.latestCacheHit}</span><span class="mb-v mb-num"${latestCachePct === 0 ? ' style="opacity:0.6"' : ''}>${latestCachePct}%</span></div>`
         : '';
       let cacheRow = '';
       if (d.lastStepEpochMs && /gemini|claude/i.test(state.lastModelName || '')) {
         const leftMs = 300_000 - (Date.now() - d.lastStepEpochMs);
         const cacheTxt = leftMs > 0 ? t.cacheLeft.replace('{m}', String(Math.ceil(leftMs / 60_000))) : t.cacheExpired;
-        cacheRow = `<div class="mb-row"><span class="mb-k">${t.cacheWindow}</span><span class="mb-v mb-mono"${leftMs > 0 ? '' : ' style="opacity:0.6"'}>${cacheTxt}</span></div>`;
+        cacheRow = `<div class="mb-row"><span class="mb-k">${t.cacheWindow}</span><span class="mb-v mb-num"${leftMs > 0 ? '' : ' style="opacity:0.6"'}>${cacheTxt}</span></div>`;
       }
       return `
-        <div class="mb-pop-title"><span>${t.totalTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-mono">${fmtTok(st.total)} tok</span>${pinHtml}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.cumInput}</span><span class="mb-v mb-mono">${fmtTok(st.input)}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.cumCached}</span><span class="mb-v mb-mono" style="color:var(--hud-ok-txt, #059669)">${fmtTok(st.cached)} (${cumCachePct}%)</span></div>
+        <div class="mb-pop-title"><span>${t.totalTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-num">${fmtTok(st.total)} tok</span>${pinHtml}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.cumInput}</span><span class="mb-v mb-num">${fmtTok(st.input)}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.cumCached}</span><span class="mb-v mb-num" style="color:var(--hud-ok-txt, #059669)">${fmtTok(st.cached)} (${cumCachePct}%)</span></div>
         ${latestHitRow}
         ${cacheRow}
-        <div class="mb-row"><span class="mb-k">${t.cumThinking}</span><span class="mb-v mb-mono">${fmtTok(st.thinking)}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.cumReply}</span><span class="mb-v mb-mono">${fmtTok(st.output)}</span></div>
-        <div class="mb-row"><span class="mb-k">${t.reqCount}</span><span class="mb-v mb-mono">${d.requestCount}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.cumThinking}</span><span class="mb-v mb-num">${fmtTok(st.thinking)}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.cumReply}</span><span class="mb-v mb-num">${fmtTok(st.output)}</span></div>
+        <div class="mb-row"><span class="mb-k">${t.reqCount}</span><span class="mb-v mb-num">${d.requestCount}</span></div>
       `;
     }
 
@@ -1292,19 +1372,19 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         ? `<div class="mb-warn-note" style="background:color-mix(in srgb,currentColor 8%,transparent);color:inherit">${t.compactedNote}${Number.isFinite(c.preCompactPct) ? ` (${t.preCompactNote} ${c.preCompactPct}%)` : ''}</div>`
         : (!trusted && c.used > 0 ? `<div class="mb-warn-note">${t.ctxUnreliable}</div>` : '');
       return `
-        <div class="mb-pop-title"><span>${t.ctxTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-mono">${pctTxt} · ${fmtTok(c.used)} / ${c.max > 0 ? fmtTok(c.max) : '--'}</span>${pinHtml}</span></div>
+        <div class="mb-pop-title"><span>${t.ctxTitle}</span><span class="mb-pop-title-r"><span class="mb-pop-sub mb-num">${pctTxt} · ${fmtTok(c.used)} / ${c.max > 0 ? fmtTok(c.max) : '--'}</span>${pinHtml}</span></div>
         <div class="mb-bar-track">
           <div class="mb-bar-seg" style="width:${w(c.turn0)};background:#6366f1"></div>
           <div class="mb-bar-seg" style="width:${w(c.read)};background:#38bdf8"></div>
           <div class="mb-bar-seg" style="width:${w(c.think)};background:#a855f7"></div>
           <div class="mb-bar-seg" style="width:${w(c.write)};background:#10b981"></div>
         </div>
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#6366f1"></i>${t.turn0}</span><span class="mb-v mb-mono">${fmtTok(c.turn0)}</span></div>
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#38bdf8"></i>${t.read}</span><span class="mb-v mb-mono">${fmtTok(c.read)}</span></div>
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#a855f7"></i>${t.think}</span><span class="mb-v mb-mono">${fmtTok(c.think)}</span></div>
-        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#10b981"></i>${t.write}</span><span class="mb-v mb-mono">${fmtTok(c.write)}</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#6366f1"></i>${t.turn0}</span><span class="mb-v mb-num">${fmtTok(c.turn0)}</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#38bdf8"></i>${t.read}</span><span class="mb-v mb-num">${fmtTok(c.read)}</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#a855f7"></i>${t.think}</span><span class="mb-v mb-num">${fmtTok(c.think)}</span></div>
+        <div class="mb-row"><span class="mb-k"><i class="mb-swatch" style="background:#10b981"></i>${t.write}</span><span class="mb-v mb-num">${fmtTok(c.write)}</span></div>
         <div class="mb-row" style="border-top:1px solid color-mix(in srgb,currentColor 10%,transparent);margin-top:4px;padding-top:5px;">
-          <span class="mb-k">${t.remLabel}</span><span class="mb-v mb-mono">${rem}</span>
+          <span class="mb-k">${t.remLabel}</span><span class="mb-v mb-num">${rem}</span>
         </div>
         ${ctxNote}
         ${Number.isFinite(c.pct) && c.pct >= 85 ? `<div class="mb-warn-note">${t.compactHint}</div>` : ''}
@@ -1326,7 +1406,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
             <div class="mb-qrow">
               <span class="mb-qlabel">${label}</span>
               <div class="mb-qbar"><div class="mb-qfill" style="width:${b.pctLeft}%;background:${fillCol}"></div></div>
-              <span class="mb-qval mb-mono"><strong style="color:${txtCol}">${pctStr}</strong>${resetTxt ? ` <span style="opacity:0.6;font-size:10px">(${esc(resetTxt)})</span>` : ''}</span>
+              <span class="mb-qval mb-num"><strong style="color:${txtCol}">${pctStr}</strong>${resetTxt ? ` <span style="opacity:0.6;font-size:10px">(${esc(resetTxt)})</span>` : ''}</span>
             </div>
           `;
         }).join('');
@@ -1409,6 +1489,18 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         e.stopPropagation();
         state.pinnedKey = null;
         state.hoverKey = null;
+        refreshPopover();
+      };
+    }
+    const pinBtn = popEl.querySelector('[data-action="pin"]');
+    if (pinBtn) {
+      pinBtn.onclick = e => {
+        e.stopPropagation();
+        clearTimeout(state.hoverTimer);
+        clearTimeout(state.hideTimer);
+        const nextKey = pinBtn.dataset.key;
+        if (!nextKey) return;
+        state.pinnedKey = nextKey;
         refreshPopover();
       };
     }
@@ -1782,7 +1874,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     const activeKey = state.pinnedKey || state.hoverKey;
     if (activeKey !== 'quota') state.schedOpen = false;
     for (const seg of allSegs()) {
-      seg.dataset.active = seg.dataset.key === activeKey ? 'true' : 'false';
+      const isActive = seg.dataset.key === activeKey;
+      seg.dataset.active = isActive ? 'true' : 'false';
+      seg.setAttribute('aria-expanded', isActive ? 'true' : 'false');
     }
     if (!activeKey) {
       void closePopover();
@@ -1813,6 +1907,12 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     }
   }
 
+  const syncThemeAttr = () => {
+    const themeMode = detectDarkTheme() ? 'dark' : 'light';
+    if (host.dataset.theme !== themeMode) host.dataset.theme = themeMode;
+    if (ctxHost.dataset.theme !== themeMode) ctxHost.dataset.theme = themeMode;
+  };
+
   function render() {
     if (state.disposed) return false;
     const box = findComposerBox();
@@ -1823,10 +1923,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
     const slots = mountInlineSlots(box);
     state.ctxInlineMounted = slots.ctxInline;
-
-    const themeMode = detectDarkTheme() ? 'dark' : 'light';
-    if (host.dataset.theme !== themeMode) host.dataset.theme = themeMode;
-    if (ctxHost.dataset.theme !== themeMode) ctxHost.dataset.theme = themeMode;
+    syncThemeAttr();
 
     state.lastModelName = readActiveModelName(box);
     const d = state.data;
@@ -1851,20 +1948,33 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     if (showConv) {
       const sp = d.speed;
       const shownSpeed = sp ? (sp.streamTps ?? sp.tps) : null;
-      const waitingFirstTurn = !sp && d.turnsCount > 0 && d.requestCount === 0;
-      const speedValEl = el('speedVal');
-      speedValEl.textContent = shownSpeed != null
-        ? `${shownSpeed.toFixed(1)} tok/s`
-        : (waitingFirstTurn ? t.firstTurnWaiting : '--');
-      speedValEl.style.opacity = waitingFirstTurn ? '0.72' : '';
-      el('turns').textContent = `${d.turnsCount}${t.turnUnit}`;
       const elapsedLive = d.lastStepEpochMs ? (Date.now() - d.lastStepEpochMs) : Infinity;
+      const waitingFirstTurn = isWaitingFirstTurn(d);
+      const speedValEl = el('speedVal');
+      const speedUnitEl = el('speedUnit');
+      if (shownSpeed != null) {
+        speedValEl.textContent = fmtBarSpeed(shownSpeed);
+        speedUnitEl.hidden = false;
+      } else {
+        speedValEl.textContent = waitingFirstTurn ? t.firstTurnWaiting : '--';
+        speedUnitEl.hidden = true;
+      }
+      speedValEl.style.opacity = waitingFirstTurn ? '0.72' : '';
+      el('turns').textContent = fmtTurns(d.turnsCount, t);
+      sSpeed.setAttribute('aria-label', shownSpeed != null
+        ? `${t.speedTitle} ${fmtBarSpeed(shownSpeed)} tok/s, ${fmtTurns(d.turnsCount, t)}`
+        : `${t.speedTitle} ${waitingFirstTurn ? t.firstTurnWaiting : '--'}`);
       const isLive = Boolean(d.lastStepEpochMs && elapsedLive >= 0 && elapsedLive < 5000);
       if (isLive) {
         state.liveTimer = setTimeout(() => {
           state.liveTimer = null;
           if (!state.disposed) render();
         }, Math.max(200, 5050 - elapsedLive));
+      } else if (waitingFirstTurn) {
+        state.liveTimer = setTimeout(() => {
+          state.liveTimer = null;
+          if (!state.disposed) render();
+        }, Math.max(1000, FIRST_TURN_WAIT_MS + 50 - elapsedLive));
       }
       const ratio = speedRatio(shownSpeed);
       const gCol = shownSpeed != null ? speedGaugeColor(shownSpeed) : 'currentColor';
@@ -1875,10 +1985,15 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         reqCount: d.requestCount ?? -1,
         convPath: location.pathname,
       });
+      el('gauge').dataset.waiting = waitingFirstTurn ? 'true' : 'false';
       if (waitingFirstTurn) el('gauge').dataset.streaming = 'true';
 
-      el('cacheTxt').textContent = `${t.cachePrefix}${resolveSessionCacheHitPct(d)}%`;
-      el('totalVal').textContent = fmtTok(d.sessionTotal?.total || 0);
+      const cachePctVal = resolveSessionCacheHitPct(d);
+      const totalTokStr = fmtTok(d.sessionTotal?.total || 0);
+      el('cacheLbl').textContent = t.cachePrefix;
+      el('cachePct').textContent = `${cachePctVal}%`;
+      el('totalVal').textContent = totalTokStr;
+      sTotal.setAttribute('aria-label', `${t.totalTitle} ${t.cachePrefix}${cachePctVal}%, ${totalTokStr}`);
 
       const ctxKnown = Number.isFinite(d.context?.pct);
       const ctxPct = ctxKnown ? d.context.pct : 0;
@@ -1893,6 +2008,8 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     } else {
       el('compact').dataset.show = 'false';
       ctxShadow.querySelector('[data-el="compact"]').dataset.show = 'false';
+      el('gauge').dataset.waiting = 'false';
+      el('gauge').dataset.streaming = 'false';
       stopGaugeLoop();
     }
 
@@ -1931,6 +2048,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
           } else {
             qWk.textContent = '';
           }
+          sQuota.setAttribute('aria-label', `${t.quotaTitle} ${poolPrefix}${b5 ? ` 5h ${b5.pctLeft}%` : ''}${bw ? ` ${t.weeklyLeftPrefix} ${bw.pctLeft}%` : ''}`);
         }
       }
     }
@@ -2115,11 +2233,6 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('resize', onResize);
 
-  const syncThemeAttr = () => {
-    const themeMode = detectDarkTheme() ? 'dark' : 'light';
-    if (host.dataset.theme !== themeMode) host.dataset.theme = themeMode;
-    if (ctxHost.dataset.theme !== themeMode) ctxHost.dataset.theme = themeMode;
-  };
   const themeObserver = new MutationObserver(() => {
     if (!state.disposed) syncThemeAttr();
   });

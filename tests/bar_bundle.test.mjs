@@ -139,6 +139,8 @@ test('speed popover shows decode + overall speed, relabels short streams, and sh
     '生成中…',
     'Thinking…',
     'firstTurnHint',
+    'FIRST_TURN_WAIT_MS',
+    'isWaitingFirstTurn',
     'waitingFirstTurn',
   ]) {
     assert.ok(code.includes(token), `missing ${token}`);
@@ -152,9 +154,12 @@ test('dark theme contrast tokens and theme observer are wired and cleaned up on 
     '--hud-warn-txt',
     '--hud-crit-txt',
     'detectDarkTheme',
+    'syncThemeAttr',
+    "tokens.has('theme-dark')",
     'themeObserver.disconnect()',
     'colorSchemeMql?.removeEventListener',
   ]) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
+  assert.ok(!code.includes('/\\b(dark|theme-dark|dark-theme)\\b/'), 'should use exact class token matching instead of hyphen-vulnerable regex');
 });

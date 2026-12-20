@@ -173,7 +173,7 @@ antigravity-hud/
 │   ├── metrics_reader.mjs         # 只读 SQLite + Protobuf 指标解析
 │   ├── quota_client.mjs           # 5 分钟 TTL + 10 秒防抖的本机配额客户端
 │   └── auto_relaunch.mjs          # macOS 可选冷启动带参重拉控制器
-└── tests/                         # 原生 node:test 测试套件（47 个用例，含真 DOM 冒烟测试）
+└── tests/                         # 原生 node:test 测试套件（48 个用例，含真 DOM 冒烟测试）
 ```
 
 ---

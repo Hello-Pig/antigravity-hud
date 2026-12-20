@@ -21,13 +21,15 @@ function installProcessGuards(onStop) {
   }
 }
 
+const logStatus = msg => console.log(`[${new Date().toISOString()}] [antigravity-hud] ${msg}`);
+
 const MAX_CONV_SIGS = 64;
 const conversationDirs = resolveConversationDirs();
 const readConversation = createMetricsReader(conversationDirs);
 const fetchQuota = createQuotaClient(process.env, {
   onStatusChange: ({ status, prevStatus, detail }) => {
     if (status === 'ok' && !prevStatus) return;
-    console.log(`[antigravity-hud] quota status=${status}${detail ? ` detail=${detail}` : ''}`);
+    logStatus(`quota status=${status}${detail ? ` detail=${detail}` : ''}`);
   },
 });
 const lastStepSigByConv = new Map();
@@ -89,5 +91,5 @@ setInterval(() => {
   const line = `${status}|${error}|${pages}|${mounted}`;
   if (line === lastLoggedStatus || status === 'starting') return;
   lastLoggedStatus = line;
-  console.log(`[antigravity-hud] injector status=${status} pages=${pages} mounted=${mounted}${error ? ` detail=${error}` : ''}`);
+  logStatus(`injector status=${status} pages=${pages} mounted=${mounted}${error ? ` detail=${error}` : ''}`);
 }, 10_000).unref();

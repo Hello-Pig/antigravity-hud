@@ -29,6 +29,7 @@ export function resolveVerifiedOrigins(productRoots = [], env = process.env) {
   const match = /^(127\.0\.0\.1|localhost):([1-9]\d{0,4})$/.exec(address || '');
   if (!match) return null;
   const expectedHttpPort = Number(match[2]);
+  if (!isValidPort(expectedHttpPort)) return null;
   for (const root of productRoots) {
     try {
       const hub = JSON.parse(readFileSync(join(root, 'daemon', `hub_${match[2]}.json`), 'utf8'));
@@ -63,9 +64,21 @@ export function startBarInjector(getPayload, options = {}) {
   let stopped = false;
   let busy = false;
   let status = 'starting';
-  let lastStatusError = '';
+  let pageError = '';
+  let tickError = '';
   let mountDiagnostic = '';
   let mountedPages = 0;
+
+  const clearPages = (nextStatus, nextError = '') => {
+    status = nextStatus;
+    pageError = nextError;
+    tickError = '';
+    mountDiagnostic = '';
+    mountedPages = 0;
+    lastListAt = 0;
+    cachedPages = [];
+    for (const [id, entry] of [...sockets]) retire(entry, id);
+  };
 
   const retire = (entry, id) => {
     if (entry.closed) return;
@@ -156,11 +169,11 @@ export function startBarInjector(getPayload, options = {}) {
     try {
       port = readFileSync(options.portFile || getPortFilePath(), 'utf8').split(/\r?\n/)[0].trim();
     } catch {
-      status = 'port-missing';
+      clearPages('port-missing');
       return [];
     }
-    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-      status = 'port-invalid';
+    if (!/^\d{1,5}$/.test(port) || !isValidPort(Number(port))) {
+      clearPages('port-invalid');
       return [];
     }
 
@@ -187,7 +200,7 @@ export function startBarInjector(getPayload, options = {}) {
 
       lastListAt = now;
       status = cachedPages.length ? 'ok' : 'no-page';
-      lastStatusError = cachedPages.length ? '' : `no matching page; accepted origins: ${
+      pageError = cachedPages.length ? '' : `no matching page; accepted origins: ${
         verifiedOrigins ? verifiedOrigins.join(', ') : 'any loopback'}; seen: ${
         targets.filter(t => t?.type === 'page').map(t => URL.canParse(t.url) ? new URL(t.url).origin : 'n/a').join(', ') || 'none'}`;
 
@@ -197,8 +210,7 @@ export function startBarInjector(getPayload, options = {}) {
       }
       return cachedPages;
     } catch (err) {
-      status = 'cdp-unreachable';
-      lastStatusError = err.message;
+      clearPages('cdp-unreachable', err.message);
       return [];
     }
   };
@@ -208,6 +220,7 @@ export function startBarInjector(getPayload, options = {}) {
     busy = true;
     try {
       const pages = await listPages();
+      let roundError = '';
       for (const target of pages) {
         if (stopped) break;
         try {
@@ -254,9 +267,10 @@ export function startBarInjector(getPayload, options = {}) {
         } catch (err) {
           const entry = sockets.get(target.id);
           if (entry) retire(entry, target.id);
-          lastStatusError = err.message;
+          roundError = err.message;
         }
       }
+      tickError = roundError;
       let mounted = 0;
       let missingBox = 0;
       for (const target of pages) {
@@ -295,7 +309,7 @@ export function startBarInjector(getPayload, options = {}) {
     stop,
     getStatus: () => ({
       status,
-      error: lastStatusError || mountDiagnostic,
+      error: pageError || tickError || mountDiagnostic,
       pages: cachedPages.length,
       mounted: mountedPages,
     }),

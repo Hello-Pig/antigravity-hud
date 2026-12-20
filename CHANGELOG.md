@@ -2,6 +2,22 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.0.5] - 2026-12-20
+
+### Improved
+
+- **Unified sans-serif `tabular-nums` typography**: metric values and localized text in the bar and popovers now inherit the native sans-serif font with tabular numerals (keeping monospace strictly for `/compact`, schedule inputs, and `/automation` command previews).
+- **Bar alignment, hierarchy & Dark theme polish**: aligned horizontal bar padding (`12px`) with the composer interior, rounded main-bar speeds `>= 100 tok/s` to integers (keeping 1-decimal precision in popovers and below `100 tok/s`), muted units, refined Dark theme pill highlights and popover elevation, and added an intermediate `460px` responsive breakpoint.
+- **Subtle motion, pin affordance & accessibility**: added a gentle CSS-only pulse to the gauge hub during first-turn waiting (respecting `prefers-reduced-motion`), an idle pin icon button in unpinned popovers, and `aria-haspopup`/`aria-expanded`/`aria-label` attributes across interactive segments.
+- **Clearer copy**: fixed English singular/plural (`1 turn` vs. `2 turns`), renamed English bar prefix `Hit` → `Cache`, clarified Chinese `累计输出` → `累计回复`, and tightened the non-empty composer copy notice.
+
+### Fixed
+
+- **Quota popover label overlap**: widened the left label column (`64px`) in `.mb-qrow` so `Weekly Left` no longer touches the progress bar.
+- **Exact theme class matching**: replaced the `\bdark\b` regex in `detectDarkTheme()` with exact whitespace-separated token matching so hyphenated classes like `scrollbar-dark` cannot misclassify Light mode as Dark.
+- **First-turn waiting timeout**: capped first-turn `Thinking…` / `生成中…` display to 5 minutes of recent step activity (with automatic fallback to `--`) and cleared gauge waiting attributes when leaving a conversation.
+- **Injector state hygiene & log timestamps**: separated `pageError` from transient `tickError`, cleared stale pages/sockets/errors on `port-missing` / `port-invalid` / `cdp-unreachable`, validated `<= 65535` ports, and added ISO timestamps to `sidecar.log` status lines.
+
 ## [1.0.4] - 2026-12-20
 
 ### Added
