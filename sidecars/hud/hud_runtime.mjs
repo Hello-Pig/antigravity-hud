@@ -2,105 +2,11 @@ import { createHash } from 'node:crypto';
 
 const DEFAULT_OWNER_TS = Date.now();
 
-export function parseScheduleTimes(raw) {
-  const parts = String(raw || '').split(/[\s,，、;；]+/).filter(Boolean);
-  const seen = new Set();
-  const out = [];
-  for (const p of parts) {
-    const m = p.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
-    if (!m) continue;
-    const hh = String(Number(m[1])).padStart(2, '0');
-    const mm = m[2];
-    const norm = `${hh}:${mm}`;
-    if (!seen.has(norm)) {
-      seen.add(norm);
-      out.push(norm);
-    }
-  }
-  out.sort();
-  return out.slice(0, 6);
-}
-
-export function buildWarmupPrompt({
-  pool = 'claude',
-  cadence = 'weekdays',
-  timesStr = '08:30, 13:45',
-  tz = 'UTC',
-  lang = 'zh',
-} = {}) {
-  const times = parseScheduleTimes(timesStr);
-  if (!times.length) return '';
-  const safeTz = /^[A-Za-z0-9_+-]+(?:\/[A-Za-z0-9_+-]+)*$/.test(String(tz || '')) ? String(tz) : 'UTC';
-  const dow = cadence === 'daily' ? '*' : '1-5';
-
-  // Group times sharing the same minute into a single standard 5-field cron expression
-  const byMin = new Map();
-  for (const tm of times) {
-    const [hh, mm] = tm.split(':');
-    let g = byMin.get(mm);
-    if (!g) {
-      g = { mm: Number(mm), hours: [], labels: [] };
-      byMin.set(mm, g);
-    }
-    g.hours.push(Number(hh));
-    g.labels.push(tm);
-  }
-  const cronGroups = [...byMin.values()].map(g => ({
-    label: g.labels.join('/'),
-    cron: `CRON_TZ=${safeTz} ${g.mm} ${g.hours.join(',')} * * ${dow}`,
-  }));
-
-  const targetPools = pool === 'both'
-    ? ['Claude', 'Gemini']
-    : [pool === 'gemini' ? 'Gemini' : 'Claude'];
-
-  const segments = [];
-  for (const pName of targetPools) {
-    for (const cg of cronGroups) {
-      segments.push({ pool: pName, label: cg.label, cron: cg.cron });
-    }
-  }
-
-  if (lang === 'en') {
-    const cadenceTxt = cadence === 'daily' ? 'Every day' : 'Weekdays (Mon-Fri)';
-    const poolTxt = targetPools.join(' & ');
-    const lines = segments.map((seg, i) =>
-      `${i + 1}. [${seg.pool}] ${seg.label} -> \`${seg.cron}\` (Name: ${seg.pool} 5h Warmup ${seg.label})`);
-    return [
-      `/automation Create ${segments.length} official built-in scheduled automation${segments.length > 1 ? 's' : ''} (builtin: schedule) using the exact segments below. All details are provided—skip follow-up questions, write the config directly, and give me the Automations dashboard link to enable:`,
-      '',
-      `Timezone: ${safeTz}`,
-      `Cadence: ${cadenceTxt}`,
-      `Target pool: ${poolTxt} (use a lightweight available model from each pool)`,
-      'Prompt for each run: Reply with only "Ready" and nothing else. Do not call any tools or read any files.',
-      '',
-      'Scheduled segments:',
-      ...lines,
-    ].join('\n');
-  }
-
-  const cadenceTxt = cadence === 'daily' ? '每天' : '工作日（周一至周五）';
-  const poolTxt = targetPools.join(' + ');
-  const lines = segments.map((seg, i) =>
-    `${i + 1}. [${seg.pool}] ${seg.label} -> \`${seg.cron}\`（名称：${seg.pool} 5h 预热 ${seg.label}）`);
-  return [
-    `/automation 请使用官方内置定时任务（builtin: schedule），按以下分段配置创建 ${segments.length} 个定时任务（信息已齐全，无需再反问，请直接写入配置并给出 Automations 启用入口）：`,
-    '',
-    `时区：${safeTz}`,
-    `重复：${cadenceTxt}`,
-    `目标模型池：${poolTxt}（各池请选用可用的轻量模型）`,
-    '单次任务内容：仅回复「已就绪」三个字即可，不要调用任何工具，不要读取任何文件。',
-    '',
-    '分段定时配置：',
-    ...lines,
-  ].join('\n');
-}
-
 /**
  * In-page runtime injected into the Antigravity renderer via CDP.
  * Scheme A (Clear Hierarchy & 4-Tier Tactile Quota) — completely self-contained.
  */
-function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
+function mountHud(ownerTs, bundleHash) {
   if (globalThis.__antigravityHud?.owner > ownerTs) return 'superseded';
   if (globalThis.__antigravityHud?.owner === ownerTs && globalThis.__antigravityHud?.hash === bundleHash) {
     return true;
@@ -154,7 +60,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       remLabel: '剩余可用',
       compactHint: '上下文接近上限，建议执行 /compact 压缩',
       compactLabel: '/compact',
-      compactTitle: '输入框为空时自动填入 /compact，否则复制到剪贴板',
+      compactTitle: '在输入框开头插入 /compact 指令（无法填入时复制到剪贴板）',
       quotaTitle: '模型剩余额度',
       activePool: '当前',
       langLabel: '显示语言',
@@ -163,18 +69,25 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       pinTip: '点击钉住浮层',
       unpinTip: '已钉住，点击取消',
       pinnedLabel: '已钉住',
-      schedToggle: '定时预热配置 (/automation)',
-      schedPoolLabel: '模型池',
-      schedPoolBoth: '双池',
-      schedCadenceLabel: '周期',
-      schedWeekdays: '工作日',
-      schedDaily: '每天',
-      schedTimesLabel: '时间',
-      schedTimesPlaceholder: '如 08:30, 13:45',
-      schedInvalid: '请输入有效时间（如 08:30, 13:45）',
-      schedCopyBtn: '填入 /automation 指令',
-      schedCopyTitle: '对话框为空时自动填入，非空时复制到剪贴板',
-      schedCopiedBtn: '已复制 ✓（输入框非空）',
+      relayToggle: '重置后自动接力',
+      relayOn: '开',
+      relayOff: '关',
+      relayStandby: '待命',
+      relayEnvDisabled: '环境变量已禁用',
+      relayEnableLabel: '启用自动接力',
+      relayNote: '仅对已使用的模型池在 5h 重置后自动续开下一轮，不主动开启未用池',
+      relayPoolLabel: '模型池',
+      relayPoolBoth: '双池',
+      relayCadenceLabel: '周期',
+      relayWeekdays: '工作日',
+      relayDaily: '每天',
+      relayWindowLabel: '活跃时段',
+      relayAllDay: '全天',
+      relayNextAt: '{time} 重置后接力',
+      relayRunning: '接力中…',
+      relayIdle: '等待首次使用',
+      relayLastPrefix: '上次：',
+      relayFailed: '失败',
     },
     en: {
       turnUnitSingle: ' turn',
@@ -221,7 +134,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       remLabel: 'Remaining',
       compactHint: 'Context nearly full — consider /compact',
       compactLabel: '/compact',
-      compactTitle: 'Insert /compact when input is empty, otherwise copy',
+      compactTitle: 'Insert /compact at the start of the composer (copies to clipboard on fallback)',
       quotaTitle: 'Remaining Model Quotas',
       activePool: 'Active',
       langLabel: 'Language',
@@ -230,18 +143,25 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       pinTip: 'Click to pin popover',
       unpinTip: 'Pinned, click to unpin',
       pinnedLabel: 'Pinned',
-      schedToggle: 'Warmup Schedule (/automation)',
-      schedPoolLabel: 'Pool',
-      schedPoolBoth: 'Both',
-      schedCadenceLabel: 'Cadence',
-      schedWeekdays: 'Weekdays',
-      schedDaily: 'Daily',
-      schedTimesLabel: 'Times',
-      schedTimesPlaceholder: 'e.g. 08:30, 13:45',
-      schedInvalid: 'Enter valid HH:MM times (e.g. 08:30, 13:45)',
-      schedCopyBtn: 'Insert /automation command',
-      schedCopyTitle: 'Auto-inserts when chat input is empty; copies to clipboard otherwise',
-      schedCopiedBtn: 'Copied ✓ (input not empty)',
+      relayToggle: 'Auto Relay on Reset',
+      relayOn: 'On',
+      relayOff: 'Off',
+      relayStandby: 'Standby',
+      relayEnvDisabled: 'Disabled by env',
+      relayEnableLabel: 'Enable auto relay',
+      relayNote: 'Relays active pools after 5h reset only; never opens unused pools.',
+      relayPoolLabel: 'Pool',
+      relayPoolBoth: 'Both',
+      relayCadenceLabel: 'Cadence',
+      relayWeekdays: 'Weekdays',
+      relayDaily: 'Daily',
+      relayWindowLabel: 'Active hours',
+      relayAllDay: '24h',
+      relayNextAt: 'Relay at {time}',
+      relayRunning: 'Relaying…',
+      relayIdle: 'Awaiting first use',
+      relayLastPrefix: 'Last: ',
+      relayFailed: 'failed',
     },
   };
 
@@ -261,38 +181,13 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     resetTimer: null,
     compactTimer: null,
     observerTimer: null,
-    schedCopiedTimer: null,
     compactCopiedUntil: 0,
     compactLockUntil: 0,
     compactFeedback: 'copied',
-    schedOpen: false,
-    schedCopiedUntil: 0,
-    schedLockUntil: 0,
-    schedPool: (() => {
-      try {
-        const v = localStorage.getItem('antigravity_hud_sched_pool') ?? localStorage.getItem('agy_mini_bar_sched_pool');
-        return v === 'gemini' || v === 'claude' || v === 'both' ? v : '';
-      } catch {
-        return '';
-      }
-    })(),
-    schedCadence: (() => {
-      try {
-        const v = localStorage.getItem('antigravity_hud_sched_cadence') ?? localStorage.getItem('agy_mini_bar_sched_cadence');
-        return v === 'daily' ? 'daily' : 'weekdays';
-      } catch {
-        return 'weekdays';
-      }
-    })(),
-    schedTimes: (() => {
-      try {
-        return localStorage.getItem('antigravity_hud_sched_times')
-          || localStorage.getItem('agy_mini_bar_sched_times')
-          || '08:30, 13:45';
-      } catch {
-        return '08:30, 13:45';
-      }
-    })(),
+    relayOpen: false,
+    warmupSeq: 0,
+    pendingWarmupPatch: null,
+    warmupOptimistic: null,
     lastPopKey: null,
     lastPopHtml: '',
     lastModelName: '',
@@ -1058,16 +953,17 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         opacity: 0.74;
         line-height: 1.45;
       }
-      .mb-sched-box {
+      .mb-relay-box {
         margin-top: 8px;
         padding-top: 8px;
         border-top: 1px solid color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
       }
-      .mb-sched-toggle {
+      .mb-relay-toggle {
         width: 100%;
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 12%, transparent);
         border-radius: 7px;
         background: color-mix(in srgb, var(--foreground, #71717a) 4.5%, transparent);
@@ -1080,91 +976,136 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         opacity: 0.92;
         transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
       }
-      .mb-sched-toggle:hover {
+      .mb-relay-toggle:hover {
         opacity: 1;
         background: color-mix(in srgb, var(--foreground, #71717a) 8%, transparent);
         border-color: color-mix(in srgb, var(--foreground, #71717a) 22%, transparent);
       }
-      .mb-sched-panel {
+      .mb-relay-toggle-r {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10.5px;
+        opacity: 0.78;
+      }
+      .mb-relay-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--foreground, #71717a) 38%, transparent);
+        flex-shrink: 0;
+      }
+      .mb-relay-dot[data-on="true"] { background: #10b981; }
+      .mb-relay-panel {
         margin-top: 8px;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 7px;
       }
-      .mb-sched-row {
+      .mb-relay-row {
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 8px;
         font-size: 11px;
       }
-      .mb-sched-chips {
+      .mb-switch {
+        position: relative;
+        width: 28px;
+        height: 16px;
+        border-radius: 999px;
+        border: none;
+        padding: 0;
+        background: color-mix(in srgb, var(--foreground, #71717a) 22%, transparent);
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 0.16s ease;
+      }
+      .mb-switch[aria-checked="true"] { background: #10b981; }
+      .mb-switch:disabled { opacity: 0.45; cursor: not-allowed; }
+      .mb-switch-knob {
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #ffffff;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+        transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      .mb-switch[aria-checked="true"] .mb-switch-knob { transform: translateX(12px); }
+      .mb-relay-note {
+        font-size: 10px;
+        line-height: 1.4;
+        opacity: 0.6;
+        margin-top: -2px;
+      }
+      .mb-relay-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 4px;
       }
-      .mb-sched-chip {
+      .mb-relay-chip {
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 14%, transparent);
         background: transparent;
         color: inherit;
         font: inherit;
         font-size: 10px;
-        padding: 2px 6px;
+        padding: 2px 6.5px;
         border-radius: 5px;
         cursor: pointer;
         opacity: 0.8;
         transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
       }
-      .mb-sched-chip:hover { opacity: 1; background: color-mix(in srgb, var(--foreground, #71717a) 7%, transparent); }
-      .mb-sched-chip[data-active="true"] {
+      .mb-relay-chip:hover { opacity: 1; background: color-mix(in srgb, var(--foreground, #71717a) 7%, transparent); }
+      .mb-relay-chip[data-active="true"] {
         opacity: 1;
         border-color: color-mix(in srgb, #10b981 48%, transparent);
         background: color-mix(in srgb, #10b981 12%, transparent);
         color: var(--hud-ok-txt, #059669);
         font-weight: 600;
       }
-      .mb-sched-input {
-        width: 100%;
-        padding: 4px 7px;
+      .mb-relay-range {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .mb-relay-input {
+        width: 66px;
+        padding: 3.5px 6px;
         border-radius: 6px;
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 18%, transparent);
         background: color-mix(in srgb, var(--foreground, #71717a) 4%, transparent);
         color: inherit;
         font-size: 11px;
+        text-align: center;
         outline: none;
       }
-      .mb-sched-input:focus {
-        border-color: color-mix(in srgb, #10b981 60%, transparent);
-      }
-      .mb-sched-pre {
-        margin: 0;
+      .mb-relay-input:focus { border-color: color-mix(in srgb, #10b981 60%, transparent); }
+      .mb-relay-status {
         padding: 6px 8px;
-        border-radius: 6px;
-        border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 11%, transparent);
-        background: color-mix(in srgb, var(--foreground, #71717a) 5%, transparent);
-        font-size: 10px;
-        line-height: 1.4;
-        white-space: pre-wrap;
-        word-break: break-word;
-        max-height: 82px;
-        overflow-y: auto;
-        user-select: text;
-      }
-      .mb-sched-copy {
-        width: 100%;
-        padding: 5.5px 10px;
         border-radius: 7px;
-        border: 1px solid color-mix(in srgb, #10b981 40%, transparent);
-        background: color-mix(in srgb, #10b981 13%, transparent);
-        color: var(--hud-ok-txt, #059669);
-        font: inherit;
-        font-size: 11px;
-        font-weight: 600;
-        cursor: pointer;
-        transition: background-color 0.14s ease, opacity 0.14s ease;
+        background: color-mix(in srgb, var(--foreground, #71717a) 4.5%, transparent);
+        border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 9%, transparent);
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        font-size: 10.5px;
       }
-      .mb-sched-copy:hover:not(:disabled) { background: color-mix(in srgb, #10b981 20%, transparent); }
-      .mb-sched-copy:disabled { opacity: 0.45; cursor: not-allowed; }
+      .mb-relay-srow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .mb-relay-last {
+        margin-top: 2px;
+        padding-top: 4px;
+        border-top: 1px solid color-mix(in srgb, var(--foreground, #71717a) 8%, transparent);
+        font-size: 10px;
+        opacity: 0.66;
+      }
     </style>
     <div class="mb-host-inner">
       <div class="mb-wrap" data-el="wrap" data-solo="false">
@@ -1232,7 +1173,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
   const isPopOpen = () => (hasNativePopover ? popEl.matches(':popover-open') : popEl.getAttribute('data-fallback-open') === 'true');
 
   const closePopover = async () => {
-    state.schedOpen = false;
+    state.relayOpen = false;
     popEl.dataset.pinned = 'false';
     if (!isPopOpen()) return;
     popEl.dataset.switching = 'false';
@@ -1268,19 +1209,37 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     }
   };
 
-  const getUserTz = () => {
-    try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; }
+  const fmtLocalClock = ms => {
+    if (!Number.isFinite(ms) || ms <= 0) return '';
+    const dt = new Date(ms);
+    if (!Number.isFinite(dt.getTime())) return '';
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
   };
 
-  const buildCurrentSchedCmd = activePool => {
-    const pool = state.schedPool || (activePool?.rawName?.includes('gemini') ? 'gemini' : 'claude');
-    return buildWarmupPrompt({
-      pool,
-      cadence: state.schedCadence,
-      timesStr: state.schedTimes,
-      tz: getUserTz(),
-      lang: state.lang,
-    });
+  const getEffectiveWarmupCfg = d => ({
+    enabled: false,
+    pool: 'both',
+    cadence: 'weekdays',
+    activeStart: '08:00',
+    activeEnd: '22:00',
+    ...(d?.autoWarmup?.config || {}),
+    ...(state.warmupOptimistic || {}),
+  });
+
+  const emitWarmupPatch = partial => {
+    const next = { ...getEffectiveWarmupCfg(state.data), ...partial };
+    state.warmupSeq += 1;
+    const id = `${Date.now()}-${state.warmupSeq}-${Math.random().toString(36).slice(2, 6)}`;
+    state.warmupOptimistic = next;
+    state.pendingWarmupPatch = { id, patch: next };
+    refreshPopover();
+  };
+
+  const isClockStr = (s, allow24 = false) => {
+    const m = String(s || '').trim().match(/^([01]?\d|2[0-4]):([0-5]\d)$/);
+    if (!m) return false;
+    const hh = Number(m[1]);
+    return hh < 24 || (allow24 && hh === 24 && m[2] === '00');
   };
 
   const clampPct = v => Math.max(0, Math.min(100, Math.round(v)));
@@ -1417,46 +1376,109 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
           </div>
         `;
       }).join('');
-      const defaultPool = activePool?.rawName?.includes('gemini') ? 'gemini' : 'claude';
-      const curSchedPool = state.schedPool || defaultPool;
-      const schedCmd = buildCurrentSchedCmd(activePool);
-      const schedCopied = Date.now() < state.schedCopiedUntil;
-      const presets = ['08:30', '08:30, 13:45', '08:00, 13:15, 18:30'];
-      const curNormTimes = parseScheduleTimes(state.schedTimes).join(', ');
-      const schedBody = state.schedOpen ? `
-        <div class="mb-sched-panel">
-          <div class="mb-sched-row">
-            <span class="mb-foot-lbl">${t.schedPoolLabel}</span>
+      const aw = d.autoWarmup || {};
+      const awCfg = getEffectiveWarmupCfg(d);
+      const envOff = Boolean(aw.envDisabled);
+      const relayActive = Boolean(awCfg.enabled && !envOff);
+      const targetPools = awCfg.pool === 'both' ? ['claude', 'gemini'] : [awCfg.pool];
+      const poolMap = aw.pools || {};
+
+      const anyInFlight = targetPools.some(k => Boolean(poolMap[k]?.inFlight));
+      const nextTriggerMs = targetPools
+        .map(k => Number(poolMap[k]?.triggerAtMs) || 0)
+        .filter(ms => ms > Date.now())
+        .sort((a, b) => a - b)[0] || 0;
+
+      const summaryTxt = envOff
+        ? t.relayEnvDisabled
+        : (!awCfg.enabled
+          ? t.relayOff
+          : (anyInFlight
+            ? `${t.relayOn} · ${t.relayRunning}`
+            : (nextTriggerMs ? `${t.relayOn} · ${fmtLocalClock(nextTriggerMs)}` : `${t.relayOn} · ${t.relayStandby}`)));
+
+      const windowPresets = [
+        { start: '08:00', end: '22:00', label: '08:00–22:00' },
+        { start: '09:00', end: '21:00', label: '09:00–21:00' },
+        { start: '00:00', end: '24:00', label: t.relayAllDay },
+      ];
+
+      const poolStatusRows = targetPools.map(k => {
+        const ps = poolMap[k] || {};
+        const name = k === 'gemini' ? 'Gemini' : 'Claude';
+        let txt = t.relayIdle;
+        let colorStyle = 'opacity:0.62';
+        if (ps.inFlight) {
+          txt = t.relayRunning;
+          colorStyle = 'color:var(--hud-ok-txt, #059669)';
+        } else if (ps.triggerAtMs && ps.triggerAtMs > Date.now()) {
+          txt = t.relayNextAt.replace('{time}', fmtLocalClock(ps.triggerAtMs));
+          colorStyle = relayActive ? 'color:var(--hud-ok-txt, #059669);font-weight:500' : 'opacity:0.72';
+        }
+        return `<div class="mb-relay-srow"><span style="opacity:0.78">${name}</span><span class="mb-num" style="${colorStyle}">${esc(txt)}</span></div>`;
+      }).join('');
+
+      const latestRun = ['claude', 'gemini']
+        .map(k => {
+          const ps = poolMap[k] || {};
+          return { key: k, ...ps, attemptAt: Number(ps.lastAttemptMs) || Number(ps.lastTriggeredMs) || 0 };
+        })
+        .filter(p => p.attemptAt > 0 || p.lastStatus === 'error' || p.lastStatus === 'no-model')
+        .sort((a, b) => b.attemptAt - a.attemptAt)[0];
+      const lastRunHtml = latestRun
+        ? `<div class="mb-relay-last mb-num">${t.relayLastPrefix}${latestRun.attemptAt ? `${fmtLocalClock(latestRun.attemptAt)} ` : ''}${latestRun.key === 'gemini' ? 'Gemini' : 'Claude'} ${latestRun.lastStatus === 'ok' ? '✓' : esc(t.relayFailed)}</div>`
+        : '';
+
+      const relayBody = state.relayOpen ? `
+        <div class="mb-relay-panel">
+          <div class="mb-relay-row">
+            <span class="mb-foot-lbl">${t.relayEnableLabel}</span>
+            <button type="button" class="mb-switch" role="switch" data-action="toggle-relay-enabled" aria-checked="${relayActive ? 'true' : 'false'}" aria-label="${esc(t.relayEnableLabel)}" ${envOff ? 'disabled' : ''}>
+              <span class="mb-switch-knob"></span>
+            </button>
+          </div>
+          <div class="mb-relay-note">${t.relayNote}</div>
+          <div class="mb-relay-row">
+            <span class="mb-foot-lbl">${t.relayPoolLabel}</span>
             <div class="mb-seg-ctrl">
-              <button type="button" class="mb-seg-opt" data-action="set-sched-pool" data-pool="claude" data-active="${curSchedPool === 'claude' ? 'true' : 'false'}">Claude</button>
-              <button type="button" class="mb-seg-opt" data-action="set-sched-pool" data-pool="gemini" data-active="${curSchedPool === 'gemini' ? 'true' : 'false'}">Gemini</button>
-              <button type="button" class="mb-seg-opt" data-action="set-sched-pool" data-pool="both" data-active="${curSchedPool === 'both' ? 'true' : 'false'}">${t.schedPoolBoth}</button>
+              <button type="button" class="mb-seg-opt" data-action="set-relay-pool" data-pool="claude" data-active="${awCfg.pool === 'claude' ? 'true' : 'false'}">Claude</button>
+              <button type="button" class="mb-seg-opt" data-action="set-relay-pool" data-pool="gemini" data-active="${awCfg.pool === 'gemini' ? 'true' : 'false'}">Gemini</button>
+              <button type="button" class="mb-seg-opt" data-action="set-relay-pool" data-pool="both" data-active="${awCfg.pool === 'both' ? 'true' : 'false'}">${t.relayPoolBoth}</button>
             </div>
           </div>
-          <div class="mb-sched-row">
-            <span class="mb-foot-lbl">${t.schedCadenceLabel}</span>
+          <div class="mb-relay-row">
+            <span class="mb-foot-lbl">${t.relayCadenceLabel}</span>
             <div class="mb-seg-ctrl">
-              <button type="button" class="mb-seg-opt" data-action="set-sched-cadence" data-cadence="weekdays" data-active="${state.schedCadence === 'weekdays' ? 'true' : 'false'}">${t.schedWeekdays}</button>
-              <button type="button" class="mb-seg-opt" data-action="set-sched-cadence" data-cadence="daily" data-active="${state.schedCadence === 'daily' ? 'true' : 'false'}">${t.schedDaily}</button>
+              <button type="button" class="mb-seg-opt" data-action="set-relay-cadence" data-cadence="weekdays" data-active="${awCfg.cadence === 'weekdays' ? 'true' : 'false'}">${t.relayWeekdays}</button>
+              <button type="button" class="mb-seg-opt" data-action="set-relay-cadence" data-cadence="daily" data-active="${awCfg.cadence === 'daily' ? 'true' : 'false'}">${t.relayDaily}</button>
             </div>
           </div>
-          <div class="mb-sched-chips">
-            ${presets.map(p => `<button type="button" class="mb-sched-chip mb-mono" data-action="set-sched-preset" data-times="${p}" data-active="${curNormTimes === p ? 'true' : 'false'}">${p}</button>`).join('')}
+          <div class="mb-relay-row">
+            <span class="mb-foot-lbl">${t.relayWindowLabel}</span>
+            <div class="mb-relay-range">
+              <input type="text" class="mb-relay-input mb-mono" data-el="relayStart" value="${esc(awCfg.activeStart)}" aria-label="${esc(t.relayWindowLabel)} start" />
+              <span class="mb-sep">–</span>
+              <input type="text" class="mb-relay-input mb-mono" data-el="relayEnd" value="${esc(awCfg.activeEnd)}" aria-label="${esc(t.relayWindowLabel)} end" />
+            </div>
           </div>
-          <input type="text" class="mb-sched-input mb-mono" data-el="schedInput" value="${esc(state.schedTimes)}" placeholder="${esc(t.schedTimesPlaceholder)}" aria-label="${esc(t.schedTimesLabel)}" />
-          <pre class="mb-sched-pre mb-mono" data-el="schedPre">${esc(schedCmd || t.schedInvalid)}</pre>
-          <button type="button" class="mb-sched-copy" data-action="copy-sched" title="${esc(t.schedCopyTitle)}" ${schedCmd ? '' : 'disabled'}>${schedCopied ? t.schedCopiedBtn : t.schedCopyBtn}</button>
+          <div class="mb-relay-chips">
+            ${windowPresets.map(p => `<button type="button" class="mb-relay-chip mb-mono" data-action="set-relay-window" data-start="${p.start}" data-end="${p.end}" data-active="${awCfg.activeStart === p.start && awCfg.activeEnd === p.end ? 'true' : 'false'}">${esc(p.label)}</button>`).join('')}
+          </div>
+          <div class="mb-relay-status">
+            ${poolStatusRows}
+            ${lastRunHtml}
+          </div>
         </div>
       ` : '';
       return `
         <div class="mb-pop-title"><span>${t.quotaTitle}</span>${pinHtml ? `<span class="mb-pop-title-r">${pinHtml}</span>` : ''}</div>
         ${poolsHtml}
-        <div class="mb-sched-box">
-          <button type="button" class="mb-sched-toggle" data-action="toggle-sched" aria-expanded="${state.schedOpen ? 'true' : 'false'}">
-            <span>${t.schedToggle}</span>
-            <span>${state.schedOpen ? '▾' : '▸'}</span>
+        <div class="mb-relay-box">
+          <button type="button" class="mb-relay-toggle" data-action="toggle-relay" aria-expanded="${state.relayOpen ? 'true' : 'false'}">
+            <span>${t.relayToggle}</span>
+            <span class="mb-relay-toggle-r"><i class="mb-relay-dot" data-on="${relayActive ? 'true' : 'false'}"></i><span class="mb-num">${esc(summaryTxt)}</span><span>${state.relayOpen ? '▾' : '▸'}</span></span>
           </button>
-          ${schedBody}
+          ${relayBody}
         </div>
         <div class="mb-pop-foot">
           <span class="mb-foot-lbl">${t.langLabel}</span>
@@ -1514,97 +1536,64 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         render();
       };
     }
-    const schedToggle = popEl.querySelector('[data-action="toggle-sched"]');
-    if (schedToggle) {
-      schedToggle.onclick = e => {
+    const relayToggle = popEl.querySelector('[data-action="toggle-relay"]');
+    if (relayToggle) {
+      relayToggle.onclick = e => {
         e.stopPropagation();
-        state.schedOpen = !state.schedOpen;
-        if (state.schedOpen) state.pinnedKey = 'quota';
+        state.relayOpen = !state.relayOpen;
+        if (state.relayOpen) state.pinnedKey = 'quota';
         refreshPopover();
       };
     }
-    for (const poolOpt of popEl.querySelectorAll('[data-action="set-sched-pool"]')) {
+    const relayEnableBtn = popEl.querySelector('[data-action="toggle-relay-enabled"]');
+    if (relayEnableBtn) {
+      relayEnableBtn.onclick = e => {
+        e.stopPropagation();
+        if (state.data?.autoWarmup?.envDisabled) return;
+        const cur = getEffectiveWarmupCfg(state.data);
+        emitWarmupPatch({ enabled: !cur.enabled });
+      };
+    }
+    for (const poolOpt of popEl.querySelectorAll('[data-action="set-relay-pool"]')) {
       poolOpt.onclick = e => {
         e.stopPropagation();
         const nextPool = poolOpt.dataset.pool;
         if (!['claude', 'gemini', 'both'].includes(nextPool)) return;
-        state.schedPool = nextPool;
-        try { localStorage.setItem('antigravity_hud_sched_pool', nextPool); } catch {}
-        refreshPopover();
+        emitWarmupPatch({ pool: nextPool });
       };
     }
-    for (const cadOpt of popEl.querySelectorAll('[data-action="set-sched-cadence"]')) {
+    for (const cadOpt of popEl.querySelectorAll('[data-action="set-relay-cadence"]')) {
       cadOpt.onclick = e => {
         e.stopPropagation();
-        const nextCad = cadOpt.dataset.cadence === 'daily' ? 'daily' : 'weekdays';
-        state.schedCadence = nextCad;
-        try { localStorage.setItem('antigravity_hud_sched_cadence', nextCad); } catch {}
-        refreshPopover();
+        emitWarmupPatch({ cadence: cadOpt.dataset.cadence === 'daily' ? 'daily' : 'weekdays' });
       };
     }
-    for (const chip of popEl.querySelectorAll('[data-action="set-sched-preset"]')) {
+    for (const chip of popEl.querySelectorAll('[data-action="set-relay-window"]')) {
       chip.onclick = e => {
         e.stopPropagation();
-        state.schedTimes = chip.dataset.times || '08:30, 13:45';
-        try { localStorage.setItem('antigravity_hud_sched_times', state.schedTimes); } catch {}
-        refreshPopover();
+        const activeStart = chip.dataset.start || '08:00';
+        const activeEnd = chip.dataset.end || '22:00';
+        emitWarmupPatch({ activeStart, activeEnd });
       };
     }
-    const schedInput = popEl.querySelector('[data-el="schedInput"]');
-    if (schedInput) {
-      schedInput.onclick = e => e.stopPropagation();
-      schedInput.onkeydown = e => { if (e.key !== 'Escape') e.stopPropagation(); };
-      schedInput.oninput = () => {
-        state.schedTimes = schedInput.value;
-        try { localStorage.setItem('antigravity_hud_sched_times', state.schedTimes); } catch {}
-        const activePool = matchActivePool(state.data?.quota?.groups || [], state.lastModelName);
-        const cmd = buildCurrentSchedCmd(activePool);
-        const pre = popEl.querySelector('[data-el="schedPre"]');
-        if (pre) pre.textContent = cmd || I18N[state.lang].schedInvalid;
-        const copyBtn = popEl.querySelector('[data-action="copy-sched"]');
-        if (copyBtn) copyBtn.disabled = !cmd;
-        const norm = parseScheduleTimes(state.schedTimes).join(', ');
-        for (const chip of popEl.querySelectorAll('[data-action="set-sched-preset"]')) {
-          chip.dataset.active = chip.dataset.times === norm ? 'true' : 'false';
-        }
-      };
-    }
-    const copySchedBtn = popEl.querySelector('[data-action="copy-sched"]');
-    if (copySchedBtn) {
-      copySchedBtn.onclick = e => {
-        e.stopPropagation();
-        const nowMs = Date.now();
-        if (nowMs < state.schedLockUntil) return;
-        state.schedLockUntil = nowMs + 300;
-        const activePool = matchActivePool(state.data?.quota?.groups || [], state.lastModelName);
-        const cmd = buildCurrentSchedCmd(activePool);
-        if (!cmd) return;
-        const box = findComposerBox();
-        const inserted = tryInsertComposerText(box, cmd);
-        if (inserted) {
-          clearTimeout(state.schedCopiedTimer);
-          state.schedCopiedTimer = null;
-          state.schedCopiedUntil = 0;
-          state.schedOpen = false;
-          state.pinnedKey = null;
-          state.hoverKey = null;
-          refreshPopover();
-          findComposerEditor(box)?.focus?.();
+    const relayStartInput = popEl.querySelector('[data-el="relayStart"]');
+    const relayEndInput = popEl.querySelector('[data-el="relayEnd"]');
+    const bindClockInput = (inputEl, key, allow24) => {
+      if (!inputEl) return;
+      inputEl.onclick = e => e.stopPropagation();
+      inputEl.onkeydown = e => { if (e.key !== 'Escape') e.stopPropagation(); };
+      inputEl.onchange = () => {
+        const val = inputEl.value.trim();
+        if (!isClockStr(val, allow24)) {
+          inputEl.value = getEffectiveWarmupCfg(state.data)[key];
           return;
         }
-        navigator.clipboard?.writeText(cmd).catch(() => {});
-        state.schedCopiedUntil = nowMs + 2200;
-        clearTimeout(state.schedCopiedTimer);
-        copySchedBtn.textContent = I18N[state.lang].schedCopiedBtn;
-        state.schedCopiedTimer = setTimeout(() => {
-          state.schedCopiedTimer = null;
-          if (!state.disposed && (state.pinnedKey === 'quota' || state.hoverKey === 'quota')) {
-            const btn = popEl.querySelector('[data-action="copy-sched"]');
-            if (btn) btn.textContent = I18N[state.lang].schedCopyBtn;
-          }
-        }, 2250);
+        const [hh, mm] = val.split(':');
+        emitWarmupPatch({ [key]: `${String(Number(hh)).padStart(2, '0')}:${mm}` });
       };
-    }
+    };
+    bindClockInput(relayStartInput, 'activeStart', false);
+    bindClockInput(relayEndInput, 'activeEnd', true);
   }
 
   function scheduleResetTick(needed) {
@@ -1872,7 +1861,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
   function refreshPopover() {
     const activeKey = state.pinnedKey || state.hoverKey;
-    if (activeKey !== 'quota') state.schedOpen = false;
+    if (activeKey !== 'quota') state.relayOpen = false;
     for (const seg of allSegs()) {
       const isActive = seg.dataset.key === activeKey;
       seg.dataset.active = isActive ? 'true' : 'false';
@@ -1892,8 +1881,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     popEl.dataset.pinned = state.pinnedKey === activeKey ? 'true' : 'false';
     popEl.dataset.switching = switchedKey ? 'true' : 'false';
 
-    const editingSched = wasOpen && activeKey === 'quota' && shadow.activeElement?.dataset?.el === 'schedInput';
-    if (!editingSched && (html !== state.lastPopHtml || !wasOpen)) {
+    const activeElTag = shadow.activeElement?.dataset?.el;
+    const editingRelay = wasOpen && activeKey === 'quota' && (activeElTag === 'relayStart' || activeElTag === 'relayEnd');
+    if (!editingRelay && (html !== state.lastPopHtml || !wasOpen)) {
       popEl.innerHTML = html;
       state.lastPopHtml = html;
       state.lastPopKey = activeKey;
@@ -2063,47 +2053,124 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     return true;
   }
 
+  const COMPACT_CMD = '[/compact](slashCommand;compact)';
+  const BLOCK_TAGS = new Set(['P', 'DIV', 'LI', 'UL', 'OL', 'BLOCKQUOTE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SECTION', 'ARTICLE']);
+
+  const normalizeEditorText = str => String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+
   const findComposerEditor = box => box?.querySelector?.('[contenteditable="true"][role="textbox"]')
     || box?.querySelector?.('[contenteditable="true"]')
     || box?.querySelector?.('textarea');
 
   const isEditorEmpty = editor => {
     if (!editor) return false;
-    if (editor.tagName === 'TEXTAREA') return !String(editor.value || '').trim();
+    if (editor.tagName === 'TEXTAREA') return !normalizeEditorText(editor.value).trim();
     if (editor.querySelector?.('[data-lexical-decorator="true"]')) return false;
-    const raw = String(editor.innerText ?? editor.textContent ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const raw = normalizeEditorText(editor.innerText ?? editor.textContent ?? '').trim();
     return raw.length === 0;
   };
 
-  const tryInsertComposerText = (box, text) => {
+  const hasLeadingCompact = editor => {
+    if (!editor) return false;
+    if (editor.tagName === 'TEXTAREA') {
+      return normalizeEditorText(editor.value).trimStart().startsWith(COMPACT_CMD);
+    }
+    const raw = normalizeEditorText(editor.innerText ?? editor.textContent ?? '').trimStart();
+    if (raw.startsWith(COMPACT_CMD)) return true;
+    if (typeof document.createTreeWalker !== 'function' || typeof NodeFilter === 'undefined') return false;
+    const walker = document.createTreeWalker(
+      editor,
+      NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+      {
+        acceptNode(node) {
+          if (node.nodeType === Node.ELEMENT_NODE) {
+            return node.getAttribute?.('data-lexical-decorator') === 'true'
+              ? NodeFilter.FILTER_ACCEPT
+              : NodeFilter.FILTER_SKIP;
+          }
+          if (node.parentElement?.closest?.('[data-lexical-decorator="true"]')) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return normalizeEditorText(node.nodeValue).trim().length > 0
+            ? NodeFilter.FILTER_ACCEPT
+            : NodeFilter.FILTER_SKIP;
+        },
+      },
+    );
+    const first = walker.nextNode();
+    if (first?.nodeType === Node.ELEMENT_NODE && first.getAttribute?.('data-lexical-decorator') === 'true') {
+      const label = normalizeEditorText(first.innerText ?? first.textContent ?? '').trim();
+      if (label === '/compact') return true;
+    }
+    return false;
+  };
+
+  const findBlockStartNode = editor => {
+    let node = editor;
+    while (node?.firstElementChild) {
+      const firstEl = node.firstElementChild;
+      if (firstEl.getAttribute?.('data-lexical-decorator') === 'true') break;
+      if (!BLOCK_TAGS.has(firstEl.tagName)) break;
+      let hasTextBefore = false;
+      for (let sib = node.firstChild; sib && sib !== firstEl; sib = sib.nextSibling) {
+        if (sib.nodeType === Node.TEXT_NODE && normalizeEditorText(sib.nodeValue).trim().length > 0) {
+          hasTextBefore = true;
+          break;
+        }
+      }
+      if (hasTextBefore) break;
+      node = firstEl;
+    }
+    return node;
+  };
+
+  const tryPrependComposerCommand = (box, cmd) => {
     const editor = findComposerEditor(box);
     if (!editor || editor.disabled || editor.getAttribute?.('aria-disabled') === 'true') return false;
-    if (!isEditorEmpty(editor)) return false;
 
     try {
-      editor.focus();
-      if (editor.tagName === 'TEXTAREA') {
-        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
-        if (setter) setter.call(editor, text);
-        else editor.value = text;
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-        return String(editor.value || '').includes(text);
+      if (hasLeadingCompact(editor)) {
+        editor.focus();
+        return true;
       }
+
+      const empty = isEditorEmpty(editor);
+      editor.focus();
+
+      if (editor.tagName === 'TEXTAREA') {
+        const cur = String(editor.value || '');
+        const sep = !empty && !/^\s/.test(cur) ? ' ' : '';
+        const payload = `${cmd}${sep}`;
+        const next = `${payload}${cur}`;
+        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set;
+        if (setter) setter.call(editor, next);
+        else editor.value = next;
+        try { editor.setSelectionRange(payload.length, payload.length); } catch {}
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        return String(editor.value || '').startsWith(cmd);
+      }
+
+      const rawBefore = normalizeEditorText(editor.innerText ?? editor.textContent ?? '');
+      const sep = !empty && !/^\s/.test(rawBefore) ? ' ' : '';
+      const payload = `${cmd}${sep}`;
 
       const sel = window.getSelection?.();
       if (sel && document.createRange) {
+        const startNode = findBlockStartNode(editor);
         const range = document.createRange();
-        range.selectNodeContents(editor);
-        range.collapse(false);
+        range.setStart(startNode, 0);
+        range.collapse(true);
         sel.removeAllRanges();
         sel.addRange(range);
+        // Sync Lexical's internal selection synchronously before dispatching synthetic paste.
+        document.dispatchEvent(new Event('selectionchange'));
       }
 
       // Lexical handles synthetic paste asynchronously via microtask and synchronously calls preventDefault().
       // Do NOT fall through to execCommand when paste was accepted, otherwise it double-inserts.
       if (typeof ClipboardEvent === 'function' && typeof DataTransfer === 'function') {
         const dt = new DataTransfer();
-        dt.setData('text/plain', text);
+        dt.setData('text/plain', payload);
         const pasteEvt = new ClipboardEvent('paste', {
           clipboardData: dt,
           bubbles: true,
@@ -2113,12 +2180,12 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         if (!notCancelled || pasteEvt.defaultPrevented) {
           return true;
         }
-        const afterPaste = String(editor.innerText ?? editor.textContent ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-        if (afterPaste.includes(text)) return true;
+        const afterPaste = normalizeEditorText(editor.innerText ?? editor.textContent ?? '').trimStart();
+        if (afterPaste.startsWith(cmd)) return true;
       }
 
       if (typeof document.execCommand === 'function') {
-        return Boolean(document.execCommand('insertText', false, text));
+        return Boolean(document.execCommand('insertText', false, payload));
       }
       return false;
     } catch {
@@ -2134,9 +2201,9 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
     state.pinnedKey = null;
     state.hoverKey = null;
     const box = findComposerBox();
-    const inserted = tryInsertComposerText(box, '/compact');
+    const inserted = tryPrependComposerCommand(box, COMPACT_CMD);
     if (!inserted) {
-      navigator.clipboard?.writeText('/compact').catch(() => {});
+      navigator.clipboard?.writeText(COMPACT_CMD).catch(() => {});
     }
     state.compactFeedback = inserted ? 'inserted' : 'copied';
     state.compactCopiedUntil = nowMs + 1200;
@@ -2275,12 +2342,22 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
         hasBox: Boolean(box),
         hidden: document.visibilityState === 'hidden',
         model: readActiveModelName(box),
+        warmupPatch: state.pendingWarmupPatch,
       };
     },
     apply(payload, path, expectedOwner) {
       if (state.owner > expectedOwner) return 'superseded';
       state.data = payload;
       state.path = path;
+      if (state.pendingWarmupPatch) {
+        const aw = payload?.autoWarmup;
+        const acked = aw?.ackId === state.pendingWarmupPatch.id
+          || (Array.isArray(aw?.ackIds) && aw.ackIds.includes(state.pendingWarmupPatch.id));
+        if (acked) {
+          state.pendingWarmupPatch = null;
+          state.warmupOptimistic = null;
+        }
+      }
       return render();
     },
     dispose() {
@@ -2291,7 +2368,6 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
       clearTimeout(state.resetTimer);
       clearTimeout(state.compactTimer);
       clearTimeout(state.observerTimer);
-      clearTimeout(state.schedCopiedTimer);
       stopGaugeLoop();
       observer.disconnect();
       themeObserver.disconnect();
@@ -2314,9 +2390,7 @@ function mountHud(ownerTs, bundleHash, parseScheduleTimes, buildWarmupPrompt) {
 
 export function buildBarBundle(owner = DEFAULT_OWNER_TS) {
   const fnStr = mountHud.toString();
-  const parseStr = parseScheduleTimes.toString();
-  const promptStr = buildWarmupPrompt.toString();
-  const hash = createHash('sha256').update(fnStr + parseStr + promptStr).digest('hex').slice(0, 16);
-  const code = `(() => {\n${parseStr}\n${promptStr}\nreturn (${fnStr})(${Number(owner)}, ${JSON.stringify(hash)}, parseScheduleTimes, buildWarmupPrompt);\n})()`;
+  const hash = createHash('sha256').update(fnStr).digest('hex').slice(0, 16);
+  const code = `(() => {\nreturn (${fnStr})(${Number(owner)}, ${JSON.stringify(hash)});\n})()`;
   return { code, hash };
 }

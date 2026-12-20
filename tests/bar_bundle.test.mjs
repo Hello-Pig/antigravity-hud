@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { buildBarBundle, buildWarmupPrompt, parseScheduleTimes } from '../sidecars/hud/bar_injector.mjs';
+import { buildBarBundle } from '../sidecars/hud/bar_injector.mjs';
 
 const { code, hash } = buildBarBundle(1);
 
@@ -11,7 +11,7 @@ test('in-page bundle compiles and has a stable 16-hex hash', () => {
 });
 
 test('removed features stay removed', () => {
-  for (const gone of ['mb-ring', 'ringArc', 'mb-q5-dot', 'mb-copy-btn', 'copy-summary', 'copiedUntil', 'mb-other-alert', 'set-speed', 'speedMode', 'e2eSpeed']) {
+  for (const gone of ['mb-ring', 'ringArc', 'mb-q5-dot', 'mb-copy-btn', 'copy-summary', 'copiedUntil', 'mb-other-alert', 'set-speed', 'speedMode', 'e2eSpeed', 'buildWarmupPrompt', 'parseScheduleTimes', 'mb-sched-pre', 'copy-sched']) {
     assert.ok(!code.includes(gone), `bundle still contains ${gone}`);
   }
   assert.ok(!code.includes('characterData: true'));
@@ -66,53 +66,29 @@ test('speedometer uses asymmetric spring physics with idle stop and reduced-moti
   assert.ok(!code.includes('mb-needle-inner'));
 });
 
-test('parseScheduleTimes normalizes, deduplicates, sorts and filters invalid entries', () => {
-  assert.deepEqual(parseScheduleTimes('13:45，8:30, 08:30, 25:00, abc, 18:05'), ['08:30', '13:45', '18:05']);
-  assert.deepEqual(parseScheduleTimes(''), []);
-});
-
-test('buildWarmupPrompt generates segmented official /automation cron commands', () => {
-  const split = buildWarmupPrompt({ pool: 'claude', cadence: 'weekdays', timesStr: '08:30, 13:45', tz: 'Asia/Shanghai', lang: 'zh' });
-  assert.ok(split.startsWith('/automation '));
-  assert.ok(split.includes('CRON_TZ=Asia/Shanghai 30 8 * * 1-5'));
-  assert.ok(split.includes('CRON_TZ=Asia/Shanghai 45 13 * * 1-5'));
-  assert.ok(split.includes('2 个定时任务'));
-
-  const merged = buildWarmupPrompt({ pool: 'gemini', cadence: 'daily', timesStr: '08:30, 14:30', tz: 'Asia/Shanghai', lang: 'zh' });
-  assert.ok(merged.includes('CRON_TZ=Asia/Shanghai 30 8,14 * * *'));
-  assert.ok(merged.includes('1 个定时任务'));
-
-  const bothEn = buildWarmupPrompt({ pool: 'both', cadence: 'weekdays', timesStr: '08:30', tz: 'America/New_York', lang: 'en' });
-  assert.ok(bothEn.includes('[Claude] 08:30'));
-  assert.ok(bothEn.includes('[Gemini] 08:30'));
-  assert.ok(bothEn.includes('CRON_TZ=America/New_York 30 8 * * 1-5'));
-
-  const fallbackTz = buildWarmupPrompt({ pool: 'claude', cadence: 'weekdays', timesStr: '08:30', tz: 'bad tz!', lang: 'en' });
-  assert.ok(fallbackTz.includes('CRON_TZ=UTC 30 8 * * 1-5'));
-
-  assert.equal(buildWarmupPrompt({ timesStr: 'invalid' }), '');
-});
-
-test('serialized bundle closures resolve parseScheduleTimes inside buildWarmupPrompt in isolated VM', () => {
-  const isolated = vm.runInNewContext(`(() => {
-    ${parseScheduleTimes.toString()}
-    ${buildWarmupPrompt.toString()}
-    return buildWarmupPrompt({ pool: 'claude', cadence: 'weekdays', timesStr: '08:30, 13:45', tz: 'Asia/Shanghai', lang: 'zh' });
-  })()`, {});
-  assert.ok(isolated.startsWith('/automation '));
-  assert.ok(isolated.includes('CRON_TZ=Asia/Shanghai 30 8 * * 1-5'));
-  assert.ok(code.startsWith('(() => {\nexport function parseScheduleTimes') === false);
-  assert.ok(code.includes('return (function mountHud'));
-});
-
-test('/compact button supports auto-inserting into empty composer with clipboard fallback', () => {
-  for (const token of ['findComposerEditor', 'isEditorEmpty', 'tryInsertComposerText', 'compactFeedback', '已填入 ✓', 'pasteEvt.defaultPrevented', 'compactLockUntil', 'mb-ctx-wrap']) {
+test('/compact button prepends [/compact](slashCommand;compact) at composer start with clipboard fallback', () => {
+  for (const token of [
+    'COMPACT_CMD',
+    '[/compact](slashCommand;compact)',
+    'findComposerEditor',
+    'hasLeadingCompact',
+    'findBlockStartNode',
+    'tryPrependComposerCommand',
+    "new Event('selectionchange')",
+    'compactFeedback',
+    '已填入 ✓',
+    'pasteEvt.defaultPrevented',
+    'compactLockUntil',
+    'mb-ctx-wrap',
+  ]) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
+  assert.ok(!code.includes("tryInsertComposerText(box, '/compact')"), 'should not insert plain /compact');
+  assert.ok(!code.includes("writeText('/compact')"), 'should not copy plain /compact');
 });
 
-test('warmup schedule button auto-inserts /automation into empty composer and collapses popover', () => {
-  for (const token of ['schedLockUntil', 'schedCopyTitle', '填入 /automation 指令', 'Insert /automation command', 'tryInsertComposerText(box, cmd)']) {
+test('Quota popover provides collapsible reset-only Auto Relay controls synced via unique warmupPatch id', () => {
+  for (const token of ['重置后自动接力', 'Auto Relay on Reset', 'toggle-relay-enabled', 'set-relay-pool', 'set-relay-window', 'warmupPatch', 'ackId', 'ackIds', 'lastAttemptMs', 'role="switch"']) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });

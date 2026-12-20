@@ -1,6 +1,6 @@
 {
   "name": "antigravity-hud",
-  "version": "1.0.5",
+  "version": "1.1.0",
   "description": "Lightweight native-feel HUD below the Antigravity composer: live stream speed gauge, turns, cache hit rate, cumulative tokens, inline context usage with one-click /compact, and 5h/weekly quota.",
   "type": "module",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "node": "^22.13.0 || ^24.0.0"
   },
   "scripts": {
-    "check": "node --check sidecars/hud/server.mjs && node --check sidecars/hud/bar_injector.mjs && node --check sidecars/hud/hud_runtime.mjs && node --check sidecars/hud/metrics_reader.mjs && node --check sidecars/hud/quota_client.mjs && node --check sidecars/hud/auto_relaunch.mjs",
+    "check": "node --check sidecars/hud/server.mjs && node --check sidecars/hud/bar_injector.mjs && node --check sidecars/hud/hud_runtime.mjs && node --check sidecars/hud/metrics_reader.mjs && node --check sidecars/hud/quota_client.mjs && node --check sidecars/hud/auto_relaunch.mjs && node --check sidecars/hud/auto_warmup.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   }
 }

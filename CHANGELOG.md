@@ -2,6 +2,22 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.1.0] - 2026-12-20
+
+### Added
+
+- **Smart Reset-Only Auto Relay (`sidecars/hud/auto_warmup.mjs`)**: watches active model pools' real 5-hour `resetTime` and automatically sends a minimal warmup message via local `agentapi` within `[resetTime + 90s, resetTime + 15m]` inside your configured active hours (disabled by default; strictly reset-only — never opens unused pools unsolicited).
+- **Dynamic lightest same-pool model & dedicated conversation reuse**: queries the local Language Server `GetUserStatus` config to pick the lightest available model within the target pool (never crossing pools) and reuses one dedicated warmup conversation per pool (`send-message --as-user`, safely falling back to `new-conversation` only when the conversation is missing/archived).
+- **Collapsible Auto Relay panel in Quota popover**: choose target pool (`Claude` / `Gemini` / `Both`), cadence (`Weekdays` / `Daily`, with overnight weekday boundary handling), and active window presets or custom `HH:MM–HH:MM` hours; synced over CDP using unique `patchId`/`ackIds`, with non-blocking background execution, live `Relaying…` status, wake-retry resilience, and persistent `auto_warmup.json` state (can be disabled globally via `ANTIGRAVITY_HUD_AUTO_WARMUP=0`).
+
+### Fixed
+
+- **Native `/compact` slash-command insertion**: clicking `/compact` now inserts Antigravity's native serialized slash command `[/compact](slashCommand;compact)` at the **very beginning** of the composer (preserving any existing draft with a clean separator, syncing Lexical selection via `selectionchange`, preventing duplicate insertion when a text or Lexical decorator `/compact` is already at the start, and copying `[/compact](slashCommand;compact)` on clipboard fallback).
+
+### Removed
+
+- **Legacy static `/automation` prompt generator**: completely removed the old static cron schedule generator (`parseScheduleTimes`, `buildWarmupPrompt`, and `mb-sched-*` UI) in favor of real reset-driven Auto Relay.
+
 ## [1.0.5] - 2026-12-20
 
 ### Improved

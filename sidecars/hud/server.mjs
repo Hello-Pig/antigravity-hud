@@ -3,6 +3,7 @@ import { createMetricsReader, resolveConversationDirs } from './metrics_reader.m
 import { createQuotaClient } from './quota_client.mjs';
 import { getPortFilePath, startBarInjector } from './bar_injector.mjs';
 import { createAutoRelaunchController } from './auto_relaunch.mjs';
+import { createAutoWarmupController } from './auto_warmup.mjs';
 
 function installProcessGuards(onStop) {
   const isEpipe = err => err?.code === 'EPIPE';
@@ -32,6 +33,11 @@ const fetchQuota = createQuotaClient(process.env, {
     logStatus(`quota status=${status}${detail ? ` detail=${detail}` : ''}`);
   },
 });
+const autoWarmupCtrl = createAutoWarmupController({
+  env: process.env,
+  fetchQuota,
+  onLog: logStatus,
+});
 const lastStepSigByConv = new Map();
 
 async function buildPayload(convId) {
@@ -52,8 +58,10 @@ async function buildPayload(convId) {
     }
   }
   const quota = await fetchQuota({ force: forceQuota });
-  if (!metrics) return { quota };
-  return { ...metrics, quota };
+  await autoWarmupCtrl.onQuotaSnapshot(quota);
+  const autoWarmup = autoWarmupCtrl.getPublicState();
+  if (!metrics) return { quota, autoWarmup };
+  return { ...metrics, quota, autoWarmup };
 }
 
 let injector = null;
@@ -64,6 +72,7 @@ async function shutdown() {
   if (stopping) return;
   stopping = true;
   try {
+    autoWarmupCtrl?.stop();
     relaunchCtrl?.stop();
     await injector?.stop();
   } finally {
@@ -76,8 +85,18 @@ installProcessGuards(shutdown);
 const productRoots = conversationDirs.map(dir => dirname(dir));
 injector = startBarInjector(buildPayload, {
   productRoots,
+  onWarmupConfig: (patch, patchId) => autoWarmupCtrl.applyConfigPatch(patch, patchId),
   onSuperseded: () => void shutdown(),
 });
+
+// Prime auto-warmup arming shortly after startup even if the window is hidden.
+setTimeout(async () => {
+  if (stopping) return;
+  try {
+    const quota = await fetchQuota();
+    await autoWarmupCtrl.onQuotaSnapshot(quota);
+  } catch {}
+}, 5_000).unref();
 
 relaunchCtrl = createAutoRelaunchController({
   getCdpStatus: () => injector.getStatus().status,

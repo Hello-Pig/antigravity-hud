@@ -197,13 +197,92 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         out.shortStreamBarSpeed = speedVal?.textContent;
         out.shortStreamPop = pop.textContent.replace(/\\s+/g, ' ').trim();
 
-        // 4. Inline /compact button auto-inserts into empty composer
+        // 4. Inline /compact button prepends [/compact](slashCommand;compact) at composer start (empty, non-empty, dedupe)
         const compactBtn = ctxHost.shadowRoot.querySelector('[data-el="compact"]');
+        const editorEl = document.getElementById('editor');
         out.compactShown = compactBtn?.dataset?.show;
         compactBtn.click();
-        out.editorAfterCompact = document.getElementById('editor').textContent.trim();
+        out.editorAfterCompactEmpty = editorEl.textContent.trim();
 
-        // 5. Dispose cleans everything
+        // 4b. Non-empty composer with caret at end: /compact must prepend cleanly at the start
+        await new Promise(r => setTimeout(r, 320));
+        editorEl.innerHTML = '<p><span>continue task</span></p>';
+        editorEl.focus();
+        const endRange = document.createRange();
+        endRange.selectNodeContents(editorEl);
+        endRange.collapse(false);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(endRange);
+        compactBtn.click();
+        out.editorAfterCompactPrepend = editorEl.textContent.trim();
+
+        // 4c. Clicking again when already at start does not duplicate
+        await new Promise(r => setTimeout(r, 320));
+        compactBtn.click();
+        out.editorAfterCompactDedupe = editorEl.textContent.trim();
+
+        // 4d. Existing Lexical /compact decorator pill at start is also recognized without duplicating
+        await new Promise(r => setTimeout(r, 320));
+        editorEl.innerHTML = '<p><span data-lexical-decorator="true">/compact</span> <span>continue task</span></p>';
+        compactBtn.click();
+        out.editorAfterCompactDecoratorDedupe = editorEl.textContent.replace(/\\s+/g, ' ').trim();
+
+        // 5. Quota Auto Relay UI: toggle open, enable, change pool & window, emit unique warmupPatch id, ignore stale ackId, clear on matching ackId
+        host.shadowRoot.querySelector('.mb-seg[data-key="quota"]').click();
+        pop.querySelector('[data-action="toggle-relay"]')?.click();
+        pop.querySelector('[data-action="toggle-relay-enabled"]')?.click();
+        pop.querySelector('[data-action="set-relay-pool"][data-pool="gemini"]')?.click();
+        pop.querySelector('[data-action="set-relay-window"][data-start="00:00"]')?.click();
+        out.warmupPatch = globalThis.__antigravityHud.readState(2).warmupPatch;
+
+        const nextTrig = Date.now() + 3600_000;
+        const baseMetrics = {
+          turnsCount: 4,
+          stepsCount: 12,
+          requestCount: 5,
+          lastStepEpochMs: Date.now() - 10_000,
+          sessionTotal: { total: 55000, input: 52000, cached: 31200, uncached: 20800, cacheHitPct: 60, thinking: 1400, output: 1600, totalOutput: 3000 },
+          context: { used: 176000, max: 200000, pct: 88, reliable: true, compactedPending: false, preCompactPct: null, cached: 0, uncached: 176000, cacheHitPct: 0, turn0: 20000, read: 140000, think: 10000, write: 6000 },
+          speed: { tps: 18.4, streamTps: null, ttft: 9.5, streaming: 0.1, duration: 9.6, output: 176, thinking: 20, reply: 156 },
+          quota: baseQuota,
+        };
+        // Unrelated ackId from another window must NOT prematurely clear pendingWarmupPatch
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          autoWarmup: {
+            ackId: 'other-window-99',
+            ackIds: ['other-window-99'],
+            envDisabled: false,
+            config: { enabled: false, pool: 'both', cadence: 'weekdays', activeStart: '08:00', activeEnd: '22:00' },
+            pools: {
+              claude: { armedResetMs: 0, triggerAtMs: 0, lastTriggeredMs: 0, lastAttemptMs: 0, lastStatus: '', reason: 'idle-unarmed', inFlight: false },
+              gemini: { armedResetMs: 0, triggerAtMs: 0, lastTriggeredMs: 0, lastAttemptMs: 0, lastStatus: '', reason: 'idle-unarmed', inFlight: false },
+            },
+          },
+        }, location.pathname, 2);
+        out.warmupPatchAfterStaleAck = globalThis.__antigravityHud.readState(2).warmupPatch;
+
+        // Matching ackId in ackIds clears pendingWarmupPatch; also verify newer failed lastAttemptMs beats older success and inFlight summary renders
+        const oldOkMs = Date.now() - 3600_000;
+        const recentFailMs = Date.now() - 60_000;
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          autoWarmup: {
+            ackId: 'later-window-1',
+            ackIds: [out.warmupPatch.id, 'later-window-1'],
+            envDisabled: false,
+            config: out.warmupPatch.patch,
+            pools: {
+              claude: { armedResetMs: 0, triggerAtMs: 0, lastTriggeredMs: oldOkMs, lastAttemptMs: oldOkMs, lastStatus: 'ok', reason: 'idle-unarmed', inFlight: false },
+              gemini: { armedResetMs: nextTrig - 90_000, triggerAtMs: nextTrig, lastTriggeredMs: 0, lastAttemptMs: recentFailMs, lastStatus: 'error', reason: 'window-active', inFlight: true },
+            },
+          },
+        }, location.pathname, 2);
+        out.warmupPatchAfterAck = globalThis.__antigravityHud.readState(2).warmupPatch;
+        out.quotaRelayPopText = pop.textContent.replace(/\\s+/g, ' ').trim();
+
+        // 6. Dispose cleans everything
         globalThis.__antigravityHud.dispose();
         out.afterDispose = {
           hasHost: Boolean(document.getElementById('antigravity-hud-host')),
@@ -235,7 +314,7 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
       '--disable-dev-shm-usage',
       `--user-data-dir=${profileDir}`,
       '--window-size=800,600',
-      '--virtual-time-budget=1500',
+      '--virtual-time-budget=3000',
       '--dump-dom',
       `http://127.0.0.1:${port}${convPath}`,
     ], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 });
@@ -287,7 +366,24 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
       'short stream popover should not mislabel overall speed as decode speed');
 
     assert.equal(res.compactShown, 'true');
-    assert.equal(res.editorAfterCompact, '/compact');
+    assert.equal(res.editorAfterCompactEmpty, '[/compact](slashCommand;compact)');
+    assert.equal(res.editorAfterCompactPrepend, '[/compact](slashCommand;compact) continue task');
+    assert.equal(res.editorAfterCompactDedupe, '[/compact](slashCommand;compact) continue task');
+    assert.equal(res.editorAfterCompactDecoratorDedupe, '/compact continue task');
+
+    assert.equal(typeof res.warmupPatch.id, 'string');
+    assert.ok(res.warmupPatch.id.length > 0);
+    assert.deepEqual(res.warmupPatch.patch, {
+      enabled: true,
+      pool: 'gemini',
+      cadence: 'weekdays',
+      activeStart: '00:00',
+      activeEnd: '24:00',
+    });
+    assert.equal(res.warmupPatchAfterStaleAck?.id, res.warmupPatch.id, 'stale ackId must not clear newer pending patch');
+    assert.equal(res.warmupPatchAfterAck, null);
+    assert.ok(res.quotaRelayPopText.includes('接力中…'), 'quota popover should show inFlight relaying state');
+    assert.ok(res.quotaRelayPopText.includes('Gemini 失败'), 'newer failed attempt should beat older success in latestRun');
 
     assert.deepEqual(res.afterDispose, { hasHost: false, hasCtx: false, hasGlobal: false });
   } finally {

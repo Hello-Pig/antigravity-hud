@@ -24,9 +24,9 @@
 ## Features
 
 - **Decode & Overall Speedometer (`tok/s`)** — 260° open-bottom gauge (`0–1600 tok/s`) driven by asymmetric spring physics (`requestAnimationFrame` with automatic idle stop & `prefers-reduced-motion` support), first-turn `Thinking…` status feedback, and a hover/pin popover showing both Decode Speed (TTFT excluded) and Overall speed (incl. TTFT) alongside TTFT vs. streaming breakdown.
-- **Inline Context Meter & One-Click `/compact`** — Skeuomorphic 4-line paper-sheet icon tucked right inside the composer footer next to the Send button. Handles post-`/compact` pending estimates (`≈xx%`) and guards against unreliable `>100%` readings. At `>=85%`, an independent `/compact` pill appears — clicking it auto-inserts `/compact` when the composer is empty, or copies it to the clipboard otherwise.
+- **Inline Context Meter & One-Click `/compact`** — Skeuomorphic 4-line paper-sheet icon tucked right inside the composer footer next to the Send button. Handles post-`/compact` pending estimates (`≈xx%`) and guards against unreliable `>100%` readings. At `>=85%`, an independent `/compact` pill appears — clicking it inserts `[/compact](slashCommand;compact)` at the beginning of the composer (preserving any existing draft, with clipboard fallback).
 - **Session & Prompt Cache Insights** — Turn count, prompt cache hit rate, cumulative input/cached/thinking/reply tokens, and an estimated 5-minute cache warmth countdown.
-- **5h & Weekly Quota Capsule** — Compact 5-hour remaining capsule with a 1%-precision bottom micro progress line, weekly remaining indicator beside it, multi-pool breakdown popover, and a collapsible official `/automation` warmup schedule generator (auto-detects your local IANA timezone; one click auto-inserts into an empty composer or copies to the clipboard otherwise).
+- **5h & Weekly Quota Capsule + Auto Relay on Reset** — Compact 5-hour remaining capsule with a 1%-precision bottom micro progress line, weekly remaining indicator beside it, multi-pool breakdown popover, and an optional **Auto Relay on Reset** panel (disabled by default): watches active pools' real 5h `resetTime` and automatically sends a minimal message via local `agentapi` (dynamically picking each pool's lightest available model and reusing one dedicated warmup conversation per pool) after reset within your chosen active hours — never opens unused pools.
 - **Bilingual & Theme-Aware UI** — Automatically follows your system language (`zh` / `en`) on first launch, with an instant `中文 / EN` toggle inside the Quota popover (persisted in `localStorage`) and high-contrast color tokens tuned for both Light and Dark themes.
 - **Low-Overhead & Gentle on Local Services** — Zero npm dependencies, isolated Shadow DOM + Top-Layer Popovers, 5-minute idle quota TTL with 10-second debounced turn-completion refresh, and full background-window throttling when the window is hidden.
 
@@ -41,7 +41,7 @@ Hover any metric segment to preview, or click to pin:
 </p>
 
 <p align="center">
-  <img src="./docs/assets/preview-quota-warmup.png" width="840" alt="Multi-pool Quota popover with collapsible /automation warmup schedule generator and Dark/English mode" />
+  <img src="./docs/assets/preview-quota-warmup.png" width="840" alt="Multi-pool Quota popover with collapsible Auto Relay on Reset panel and Dark mode" />
 </p>
 
 ---
@@ -113,6 +113,7 @@ Antigravity HUD mounts its Shadow DOM bar into the Electron renderer over the lo
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `ANTIGRAVITY_HUD_AUTO_RELAUNCH` | enabled (`1`) | Set to `0`, `false`, `off`, or `no` to disable macOS cold-start auto-relaunch. |
+| `ANTIGRAVITY_HUD_AUTO_WARMUP` | allowed (`1`) | Set to `0`, `false`, `off`, or `no` to hard-disable the optional Auto Relay on Reset feature. |
 | `ANTIGRAVITY_APP_PATH` | `/Applications/Antigravity.app` | Custom macOS `.app` bundle path if Antigravity is installed outside `/Applications`. |
 
 You can also disable auto-relaunch persistently by setting `"autoRelaunch": false` in:
@@ -160,6 +161,7 @@ tail -n 30 ~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/logs/sidecar.l
 
 - **Conversation metrics** (`sidecars/hud/metrics_reader.mjs`): Opens local conversation SQLite databases (`~/.gemini/antigravity/conversations/*.db`) in **read-only** mode using `node:sqlite`.
 - **Quota summary** (`sidecars/hud/quota_client.mjs`): Calls only the **local** Antigravity Language Server (`http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`) using host-injected environment variables (`ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`). It never sends requests to external cloud APIs or third-party servers.
+- **Auto Relay on Reset** (`sidecars/hud/auto_warmup.mjs`): **Disabled by default.** Only when explicitly enabled in the Quota popover does it watch active pools' local `resetTime` and invoke local `~/.gemini/antigravity/bin/agentapi` to relay the next 5h window using each pool's lightest available model from local `GetUserStatus`.
 - **DOM injection** (`sidecars/hud/bar_injector.mjs`): Connects only to the verified local Antigravity renderer origin over `127.0.0.1` CDP and renders strictly inside isolated Shadow DOM roots (`#antigravity-hud-host` and `#antigravity-hud-ctx`) without mutating Antigravity's app bundle files.
 
 ```text
@@ -170,11 +172,12 @@ antigravity-hud/
 │   ├── sidecar.json               # Headless sidecar manifest
 │   ├── server.mjs                 # Sidecar entry & payload orchestration
 │   ├── bar_injector.mjs           # Local CDP injector & origin verification
-│   ├── hud_runtime.mjs            # In-page Shadow DOM HUD runtime & /automation builder
+│   ├── hud_runtime.mjs            # In-page Shadow DOM HUD runtime
 │   ├── metrics_reader.mjs         # Read-only SQLite + protobuf metrics parser
 │   ├── quota_client.mjs           # Cached/debounced local LS quota client
+│   ├── auto_warmup.mjs            # Optional reset-only 5h Auto Relay controller
 │   └── auto_relaunch.mjs          # Optional macOS cold-start relaunch helper
-└── tests/                         # Built-in node:test suite (48 tests, incl. real-DOM smoke test)
+└── tests/                         # Built-in node:test suite (51 tests, incl. real-DOM smoke test)
 ```
 
 ---

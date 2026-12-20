@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { buildBarBundle, buildWarmupPrompt, parseScheduleTimes } from './hud_runtime.mjs';
+import { buildBarBundle } from './hud_runtime.mjs';
 
-export { buildBarBundle, buildWarmupPrompt, parseScheduleTimes };
+export { buildBarBundle };
 
 const INTERVAL_MS = 1000;
 const INSTANCE_TS = Date.now();
@@ -117,6 +117,7 @@ export function startBarInjector(getPayload, options = {}) {
       lastJson: '',
       lastPath: '',
       lastModel: '',
+      lastWarmupId: '',
       origin: new URL(target.url).origin,
       ready: false,
       hasBox: false,
@@ -138,6 +139,7 @@ export function startBarInjector(getPayload, options = {}) {
           if (ctx.auxData?.isDefault && ctx.auxData.frameId === entry.frameId) {
             entry.context = ctx.origin === entry.origin ? ctx.uniqueId : null;
             entry.lastJson = '';
+            entry.lastWarmupId = '';
           }
         } else if (
           msg.method === 'Runtime.executionContextsCleared' ||
@@ -243,11 +245,20 @@ export function startBarInjector(getPayload, options = {}) {
             }
             if (!mounted) continue;
             entry.lastJson = '';
+            entry.lastWarmupId = '';
             pageState = await run(`globalThis.__antigravityHud?.readState(${owner})??null`);
           }
           entry.ready = true;
           entry.hasBox = Boolean(pageState?.hasBox);
           entry.hidden = Boolean(pageState?.hidden);
+          const wp = pageState?.warmupPatch;
+          if (wp && typeof wp.id === 'string' && wp.id && wp.id !== entry.lastWarmupId && wp.patch && typeof wp.patch === 'object') {
+            entry.lastWarmupId = wp.id;
+            try {
+              options.onWarmupConfig?.(wp.patch, wp.id);
+            } catch {}
+            for (const other of sockets.values()) other.lastJson = '';
+          }
           if (!pageState?.hasBox) continue;
           // Hidden windows are not rendered: skip DB reads / quota fetch / payload push until visible.
           if (pageState.hidden) continue;
