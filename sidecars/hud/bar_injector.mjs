@@ -118,6 +118,7 @@ export function startBarInjector(getPayload, options = {}) {
       lastPath: '',
       lastModel: '',
       lastWarmupId: '',
+      lastUpdateActionId: '',
       origin: new URL(target.url).origin,
       ready: false,
       hasBox: false,
@@ -140,6 +141,7 @@ export function startBarInjector(getPayload, options = {}) {
             entry.context = ctx.origin === entry.origin ? ctx.uniqueId : null;
             entry.lastJson = '';
             entry.lastWarmupId = '';
+            entry.lastUpdateActionId = '';
           }
         } else if (
           msg.method === 'Runtime.executionContextsCleared' ||
@@ -246,6 +248,7 @@ export function startBarInjector(getPayload, options = {}) {
             if (!mounted) continue;
             entry.lastJson = '';
             entry.lastWarmupId = '';
+            entry.lastUpdateActionId = '';
             pageState = await run(`globalThis.__antigravityHud?.readState(${owner})??null`);
           }
           entry.ready = true;
@@ -256,6 +259,14 @@ export function startBarInjector(getPayload, options = {}) {
             entry.lastWarmupId = wp.id;
             try {
               options.onWarmupConfig?.(wp.patch, wp.id);
+            } catch {}
+            for (const other of sockets.values()) other.lastJson = '';
+          }
+          const ua = pageState?.updateAction;
+          if (ua && typeof ua.id === 'string' && ua.id && ua.id !== entry.lastUpdateActionId && ua.action && typeof ua.action === 'object') {
+            entry.lastUpdateActionId = ua.id;
+            try {
+              options.onUpdateAction?.(ua.action, ua.id);
             } catch {}
             for (const other of sockets.values()) other.lastJson = '';
           }
@@ -299,13 +310,15 @@ export function startBarInjector(getPayload, options = {}) {
     }
   };
 
-  const stop = async () => {
+  const stop = async ({ disposeHud = true } = {}) => {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
     await Promise.all([...sockets].map(async ([id, entry]) => {
       try {
-        await evaluate(entry, entry.context, `globalThis.__antigravityHud?.owner===${owner}&&globalThis.__antigravityHud.dispose()`);
+        if (disposeHud) {
+          await evaluate(entry, entry.context, `globalThis.__antigravityHud?.owner===${owner}&&globalThis.__antigravityHud.dispose()`);
+        }
       } finally {
         retire(entry, id);
       }

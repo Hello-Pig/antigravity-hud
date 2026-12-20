@@ -88,7 +88,13 @@ test('/compact button prepends [/compact](slashCommand;compact) at composer star
 });
 
 test('Quota popover provides collapsible reset-only Auto Relay controls synced via unique warmupPatch id', () => {
-  for (const token of ['重置后自动接力', 'Auto Relay on Reset', 'toggle-relay-enabled', 'set-relay-pool', 'set-relay-window', 'warmupPatch', 'ackId', 'ackIds', 'lastAttemptMs', 'role="switch"']) {
+  for (const token of ['自动接力', 'Auto Relay', 'toggle-relay-enabled', 'set-relay-pool', 'set-relay-window', 'warmupPatch', 'ackId', 'ackIds', 'lastAttemptMs', 'role="switch"']) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+});
+
+test('HUD includes subtle update dot and one-click update card synced via updateAction', () => {
+  for (const token of ['updDot', 'mb-upd-box', 'run-update', 'dismiss-update', 'copy-update-cmd', 'updateAction', 'updateCopyTimer', '立即更新', 'Update now']) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });

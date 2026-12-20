@@ -282,6 +282,54 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         out.warmupPatchAfterAck = globalThis.__antigravityHud.readState(2).warmupPatch;
         out.quotaRelayPopText = pop.textContent.replace(/\\s+/g, ' ').trim();
 
+        // 5b. Update indicator dot, one-click update card, updateAction ack, and dismiss
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          update: {
+            ackId: '',
+            ackIds: [],
+            envDisabled: false,
+            currentVersion: '1.1.0',
+            latestVersion: '1.2.0',
+            latestTag: 'v1.2.0',
+            releaseUrl: 'https://github.com/Hello-Pig/antigravity-hud/releases/tag/v1.2.0',
+            hasUpdate: true,
+            dismissed: false,
+            installMode: 'git-clone',
+            status: 'idle',
+            error: '',
+            lastCheckedMs: Date.now(),
+          },
+        }, location.pathname, 2);
+        out.updDotHiddenWhenAvailable = host.shadowRoot.querySelector('[data-el="updDot"]')?.hidden;
+        out.updBoxText = pop.querySelector('[data-el="updBox"]')?.textContent?.replace(/\\s+/g, ' ').trim();
+        pop.querySelector('[data-action="run-update"]')?.click();
+        out.updateAction = globalThis.__antigravityHud.readState(2).updateAction;
+        out.updBoxWhileUpdating = pop.querySelector('[data-el="updBox"]')?.textContent?.replace(/\\s+/g, ' ').trim();
+
+        // Acknowledge updateAction and transition to updated-reload
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          update: {
+            ackId: out.updateAction.id,
+            ackIds: [out.updateAction.id],
+            envDisabled: false,
+            currentVersion: '1.1.0',
+            latestVersion: '1.2.0',
+            latestTag: 'v1.2.0',
+            releaseUrl: 'https://github.com/Hello-Pig/antigravity-hud/releases/tag/v1.2.0',
+            hasUpdate: true,
+            dismissed: false,
+            installMode: 'symlink-releases',
+            status: 'updated-reload',
+            error: '',
+            lastCheckedMs: Date.now(),
+          },
+        }, location.pathname, 2);
+        out.updateActionAfterAck = globalThis.__antigravityHud.readState(2).updateAction;
+        out.updDotHiddenAfterUpdate = host.shadowRoot.querySelector('[data-el="updDot"]')?.hidden;
+        out.updBoxAfterReload = pop.querySelector('[data-el="updBox"]')?.textContent?.replace(/\\s+/g, ' ').trim();
+
         // 6. Dispose cleans everything
         globalThis.__antigravityHud.dispose();
         out.afterDispose = {
@@ -384,6 +432,15 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.equal(res.warmupPatchAfterAck, null);
     assert.ok(res.quotaRelayPopText.includes('接力中…'), 'quota popover should show inFlight relaying state');
     assert.ok(res.quotaRelayPopText.includes('Gemini 失败'), 'newer failed attempt should beat older success in latestRun');
+
+    assert.equal(res.updDotHiddenWhenAvailable, false);
+    assert.ok(res.updBoxText.includes('v1.1.0 → v1.2.0') && res.updBoxText.includes('立即更新'));
+    assert.equal(typeof res.updateAction?.id, 'string');
+    assert.deepEqual(res.updateAction?.action, { type: 'update-now' });
+    assert.ok(res.updBoxWhileUpdating.includes('更新中…'));
+    assert.equal(res.updateActionAfterAck, null);
+    assert.equal(res.updDotHiddenAfterUpdate, true);
+    assert.ok(res.updBoxAfterReload.includes('已切换至 v1.2.0'));
 
     assert.deepEqual(res.afterDispose, { hasHost: false, hasCtx: false, hasGlobal: false });
   } finally {

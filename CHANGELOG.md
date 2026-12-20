@@ -2,6 +2,18 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- **Automatic GitHub Release Update Check & One-Click Update (`sidecars/hud/auto_updater.mjs`)**: checks `https://github.com/Hello-Pig/antigravity-hud/releases/latest` at most once every 12 hours via a single read-only `HEAD` 302 redirect (no GitHub API rate limit, zero local data uploaded, silent when offline, opt-out via `ANTIGRAVITY_HUD_UPDATE_CHECK=0`). When a newer version is available, a subtle `5px` dot appears on the Quota segment and an **Update now** card appears in the Quota popover with release notes and version-scoped dismiss.
+- **Safe multi-mode self-update**: fast-forwards clean `git clone` installs (refusing dirty worktrees, verifying the updated version on disk, and smoothly restarting the sidecar without HUD flicker), atomically clones and repoints POSIX versioned `symlink-releases` installs, and falls back to OS-appropriate copyable update commands (including Windows PowerShell) for manual installs.
+- **One-prompt Antigravity Agent installation**: added a copy-paste prompt as **Option 1 (Recommended)** in both `README.md` and `README.zh-CN.md` so Antigravity Agent can check Node.js, clone/update the plugin, run `npm run check`, inspect `DevToolsActivePort`, and guide enabling automatically.
+
+### Improved
+
+- **Streamlined Auto Relay panel**: embedded the toggle switch directly into the Auto Relay header (allowing one-click toggle even when collapsed), condensed the description to a single plain line, merged active hours and the `24h` / `全天` toggle into one row, and tightened status labels. Updated localized preview screenshots to match.
+
 ## [1.1.0] - 2026-12-20
 
 ### Added

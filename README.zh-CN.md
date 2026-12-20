@@ -60,7 +60,28 @@
 
 ## 安装与启用
 
-### 第一步：安装（克隆到插件目录）
+### 方式一（推荐）：让 Antigravity Agent 自动安装
+
+复制下方提示词，直接粘贴发送到 **Antigravity** 对话框，Agent 会自动完成环境检查、克隆安装、校验、调试端口检测，并给出插件一键启用入口：
+
+```text
+帮我安装并配置 Antigravity HUD 插件（仓库地址：https://github.com/Hello-Pig/antigravity-hud.git）：
+1. 检查本机 Node.js 版本（需要 22.13.0+ 的 22.x，或 24.x）。
+2. 将仓库克隆到 Antigravity 的全局插件目录（macOS/Linux 为 ~/.gemini/config/plugins/antigravity-hud，Windows 为 %USERPROFILE%\.gemini\config\plugins\antigravity-hud）；若目录已存在且工作区干净，直接执行 `git pull --ff-only` 更新。
+3. 在插件目录运行 `npm run check` 确认本机环境校验通过。
+4. 检查本机 Antigravity 的调试端口文件（`DevToolsActivePort`）是否已就绪；若未开启，告诉我对应系统的 `--remote-debugging-port=0` 启动命令。
+5. 不要手动修改 `~/.gemini/config/config.json`，请直接给我插件启用入口 `[Antigravity HUD](customization://antigravity-hud)` 让我一键开启；开启后再帮我检查 `~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/logs/sidecar.log` 确认 HUD 已成功挂载。
+```
+
+然后点开 Agent 给出的 **Antigravity HUD** 入口并启用插件即可（如下图所示）：
+
+<p align="center">
+  <img src="./docs/assets/guide-enable.png" width="840" alt="在 Customizations → Installed → Plugins 中找到 Antigravity HUD 并点击 Enable 启用" />
+</p>
+
+### 方式二：手动安装
+
+#### 第一步：克隆到插件目录
 
 将仓库克隆到 Antigravity 的全局用户插件目录，Antigravity 会自动发现该目录下的插件：
 
@@ -74,17 +95,13 @@ git clone https://github.com/Hello-Pig/antigravity-hud.git ~/.gemini/config/plug
 git clone https://github.com/Hello-Pig/antigravity-hud.git "$env:USERPROFILE\.gemini\config\plugins\antigravity-hud"
 ```
 
-### 第二步：在 Antigravity 中启用
+#### 第二步：在 Antigravity 中启用
 
 1. 点击左侧边栏的 **Customizations**（位于 **Automations** 正下方）。
 2. 在页面右上角切换到 **Installed** 标签。
 3. 在 **Plugins** 列表中找到 **Antigravity HUD**（深炭黑悬浮弧图标）；如果名称右侧显示 **Disabled**，点击右侧 **⋮** 菜单选择 **Enable**（或点进卡片开启开关）即可启用。
 
-<p align="center">
-  <img src="./docs/assets/guide-enable.png" width="840" alt="在 Customizations → Installed → Plugins 中找到 Antigravity HUD 并点击 Enable 启用" />
-</p>
-
-### 第三步：首次生效说明
+#### 第三步：首次生效说明
 
 - **macOS**。如果 Antigravity 启动时没有可用的调试端口、也未带启动参数，且自动重启已开启、未触发重试限制，HUD 可在启动后的 45 秒内带参重启应用。若需手动启动，请彻底退出 Antigravity 后运行以下命令。
 
@@ -114,13 +131,16 @@ Antigravity HUD 通过 Electron 本机调试端口（`DevToolsActivePort`）向�
 | :--- | :--- | :--- |
 | `ANTIGRAVITY_HUD_AUTO_RELAUNCH` | 开启（`1`） | 设为 `0`、`false`、`off` 或 `no` 即可关闭 macOS 冷启动自动重拉。 |
 | `ANTIGRAVITY_HUD_AUTO_WARMUP` | 允许（`1`） | 设为 `0`、`false`、`off` 或 `no` 即可彻底禁用「重置后自动接力」功能。 |
+| `ANTIGRAVITY_HUD_UPDATE_CHECK` | 开启（`1`） | 设为 `0`、`false`、`off` 或 `no` 即可关闭 GitHub 新版本检查。 |
 | `ANTIGRAVITY_APP_PATH` | `/Applications/Antigravity.app` | 若 Antigravity 安装在非默认目录（如 `~/Applications/`），可指定 `.app` 路径。 |
 
 也可以在 `~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/data/relaunch_state.json` 中将 `"autoRelaunch"` 设为 `false` 持久化关闭。
 
 ### 升级更新
 
-在插件目录拉取最新代码后，到 **Customizations → Installed** 中将 **Antigravity HUD** 关闭再重新开启即可热重载：
+插件默认每 12 小时最多静默检查一次 GitHub Releases（可通过 `ANTIGRAVITY_HUD_UPDATE_CHECK=0` 关闭）。检测到新版本时，主栏额度段右侧会出现一枚微弱提示点，打开额度浮层即可点击 **「立即更新」**（标准 `git clone` 自动快进拉取并平滑重启 Sidecar，版本目录软链接模式则克隆新 tag 并原子切换软链接）。
+
+你也可以随时在插件目录手动拉取最新代码，然后到 **Customizations → Installed** 中将 **Antigravity HUD** 关闭再重新开启热重载：
 
 ```bash
 # macOS / Linux
@@ -156,11 +176,12 @@ tail -n 30 ~/.gemini/antigravity/sidecar_data/antigravity-hud/hud/logs/sidecar.l
 
 ## 架构与隐私说明
 
-**100% 纯本地运行、零外部网络请求、零数据采集上报。**
+**本地优先、零数据采集上报、可选只读版本检查。**
 
 - **对话指标读取**（`sidecars/hud/metrics_reader.mjs`）：通过 Node 内置 `node:sqlite` 以**只读模式**解析本机 `~/.gemini/antigravity/conversations/*.db`。
-- **额度查询**（`sidecars/hud/quota_client.mjs`）：仅调用**本机** Antigravity Language Server（`http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`），使用宿主注入的 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，绝不直连 Google 云端或任何第三方服务器。
+- **额度查询**（`sidecars/hud/quota_client.mjs`）：仅调用**本机** Antigravity Language Server（`http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary`），使用宿主注入的 `ANTIGRAVITY_LS_ADDRESS` 与 `ANTIGRAVITY_CSRF_TOKEN`，绝不将指标或额度上传到外部服务器。
 - **重置后自动接力**（`sidecars/hud/auto_warmup.mjs`）：**默认关闭**。仅在用户于额度浮层中主动开启后，监听活跃池的本机 `resetTime`，通过本机 `~/.gemini/antigravity/bin/agentapi` 与 `GetUserStatus` 动态选出的同池最轻量模型完成接力，绝不访问外部服务。
+- **新版本检查与一键更新**（`sidecars/hud/auto_updater.mjs`）：每 12 小时最多向 `https://github.com/Hello-Pig/antigravity-hud/releases/latest` 发起一次只读 `HEAD` 请求读取 302 跳转版本号（不上传任何本机信息、离线静默跳过，可通过 `ANTIGRAVITY_HUD_UPDATE_CHECK=0` 关闭）；代码更新仅在用户主动点击「立即更新」后执行。
 - **页面注入**（`sidecars/hud/bar_injector.mjs`）：仅校验并连接本机 `127.0.0.1` 的 Antigravity 渲染页，UI 完全隔离在 `#antigravity-hud-host` 与 `#antigravity-hud-ctx` 两个 Shadow DOM 内。
 
 ```text
@@ -175,8 +196,9 @@ antigravity-hud/
 │   ├── metrics_reader.mjs         # 只读 SQLite + Protobuf 指标解析
 │   ├── quota_client.mjs           # 5 分钟 TTL + 10 秒防抖的本机配额客户端
 │   ├── auto_warmup.mjs            # 可选的 5h 重置后自动接力控制器
+│   ├── auto_updater.mjs           # 只读 GitHub 版本检查与一键更新器
 │   └── auto_relaunch.mjs          # macOS 可选冷启动带参重拉控制器
-└── tests/                         # 原生 node:test 测试套件（51 个用例，含真 DOM 冒烟测试）
+└── tests/                         # 原生 node:test 测试套件（含真 DOM 冒烟测试）
 ```
 
 ---

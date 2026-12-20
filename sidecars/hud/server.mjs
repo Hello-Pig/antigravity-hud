@@ -4,6 +4,7 @@ import { createQuotaClient } from './quota_client.mjs';
 import { getPortFilePath, startBarInjector } from './bar_injector.mjs';
 import { createAutoRelaunchController } from './auto_relaunch.mjs';
 import { createAutoWarmupController } from './auto_warmup.mjs';
+import { createAutoUpdaterController } from './auto_updater.mjs';
 
 function installProcessGuards(onStop) {
   const isEpipe = err => err?.code === 'EPIPE';
@@ -38,6 +39,14 @@ const autoWarmupCtrl = createAutoWarmupController({
   fetchQuota,
   onLog: logStatus,
 });
+const autoUpdaterCtrl = createAutoUpdaterController({
+  env: process.env,
+  onLog: logStatus,
+  onUpdateReadyToRestart: () => {
+    logStatus('restarting sidecar to load updated HUD version');
+    void shutdown({ disposeHud: false });
+  },
+});
 const lastStepSigByConv = new Map();
 
 async function buildPayload(convId) {
@@ -60,34 +69,38 @@ async function buildPayload(convId) {
   const quota = await fetchQuota({ force: forceQuota });
   await autoWarmupCtrl.onQuotaSnapshot(quota);
   const autoWarmup = autoWarmupCtrl.getPublicState();
-  if (!metrics) return { quota, autoWarmup };
-  return { ...metrics, quota, autoWarmup };
+  const update = autoUpdaterCtrl.getPublicState();
+  if (!metrics) return { quota, autoWarmup, update };
+  return { ...metrics, quota, autoWarmup, update };
 }
 
 let injector = null;
 let relaunchCtrl = null;
 let stopping = false;
 
-async function shutdown() {
+async function shutdown({ disposeHud = true } = {}) {
   if (stopping) return;
   stopping = true;
   try {
+    autoUpdaterCtrl?.stop();
     autoWarmupCtrl?.stop();
     relaunchCtrl?.stop();
-    await injector?.stop();
+    await injector?.stop({ disposeHud });
   } finally {
     process.exit(0);
   }
 }
 
-installProcessGuards(shutdown);
+installProcessGuards(() => shutdown());
 
 const productRoots = conversationDirs.map(dir => dirname(dir));
 injector = startBarInjector(buildPayload, {
   productRoots,
   onWarmupConfig: (patch, patchId) => autoWarmupCtrl.applyConfigPatch(patch, patchId),
+  onUpdateAction: (action, actionId) => autoUpdaterCtrl.handleAction(action, actionId),
   onSuperseded: () => void shutdown(),
 });
+autoUpdaterCtrl.start();
 
 // Prime auto-warmup arming shortly after startup even if the window is hidden.
 setTimeout(async () => {

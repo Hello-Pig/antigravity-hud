@@ -69,25 +69,34 @@ function mountHud(ownerTs, bundleHash) {
       pinTip: '点击钉住浮层',
       unpinTip: '已钉住，点击取消',
       pinnedLabel: '已钉住',
-      relayToggle: '重置后自动接力',
-      relayOn: '开',
-      relayOff: '关',
+      relayToggle: '自动接力',
       relayStandby: '待命',
-      relayEnvDisabled: '环境变量已禁用',
+      relayEnvDisabled: '已禁用',
       relayEnableLabel: '启用自动接力',
-      relayNote: '仅对已使用的模型池在 5h 重置后自动续开下一轮，不主动开启未用池',
-      relayPoolLabel: '模型池',
+      relayNote: '5h 额度重置后自动续开，未用过的模型不触发',
+      relayPoolLabel: '模型',
       relayPoolBoth: '双池',
       relayCadenceLabel: '周期',
       relayWeekdays: '工作日',
       relayDaily: '每天',
-      relayWindowLabel: '活跃时段',
+      relayWindowLabel: '时段',
       relayAllDay: '全天',
-      relayNextAt: '{time} 重置后接力',
+      relayNextAt: '{time} 自动续开',
       relayRunning: '接力中…',
-      relayIdle: '等待首次使用',
+      relayIdle: '未激活',
       relayLastPrefix: '上次：',
       relayFailed: '失败',
+      updAvail: '发现新版本',
+      updNow: '立即更新',
+      updRetry: '重试更新',
+      updUpdating: '更新中…',
+      updRestarting: '已更新至 v{v}，正在重启生效…',
+      updReload: '已切换至 v{v}，请在插件页关闭再开启生效',
+      updDirty: '检测到本地改动，请手动更新',
+      updManual: '非 Git 安装，请手动更新',
+      updNotes: '更新日志',
+      updCopyCmd: '复制命令',
+      updDismiss: '忽略此版本',
     },
     en: {
       turnUnitSingle: ' turn',
@@ -143,25 +152,34 @@ function mountHud(ownerTs, bundleHash) {
       pinTip: 'Click to pin popover',
       unpinTip: 'Pinned, click to unpin',
       pinnedLabel: 'Pinned',
-      relayToggle: 'Auto Relay on Reset',
-      relayOn: 'On',
-      relayOff: 'Off',
+      relayToggle: 'Auto Relay',
       relayStandby: 'Standby',
-      relayEnvDisabled: 'Disabled by env',
+      relayEnvDisabled: 'Disabled',
       relayEnableLabel: 'Enable auto relay',
-      relayNote: 'Relays active pools after 5h reset only; never opens unused pools.',
+      relayNote: 'Auto-restarts active pools after 5h reset.',
       relayPoolLabel: 'Pool',
       relayPoolBoth: 'Both',
-      relayCadenceLabel: 'Cadence',
+      relayCadenceLabel: 'Days',
       relayWeekdays: 'Weekdays',
       relayDaily: 'Daily',
-      relayWindowLabel: 'Active hours',
+      relayWindowLabel: 'Hours',
       relayAllDay: '24h',
-      relayNextAt: 'Relay at {time}',
+      relayNextAt: 'At {time}',
       relayRunning: 'Relaying…',
-      relayIdle: 'Awaiting first use',
+      relayIdle: 'Idle',
       relayLastPrefix: 'Last: ',
       relayFailed: 'failed',
+      updAvail: 'Update available',
+      updNow: 'Update now',
+      updRetry: 'Retry',
+      updUpdating: 'Updating…',
+      updRestarting: 'Updated to v{v} — restarting…',
+      updReload: 'Switched to v{v} — toggle plugin to reload',
+      updDirty: 'Local changes detected — update manually',
+      updManual: 'Manual install — update manually',
+      updNotes: 'Release notes',
+      updCopyCmd: 'Copy command',
+      updDismiss: 'Dismiss',
     },
   };
 
@@ -188,6 +206,11 @@ function mountHud(ownerTs, bundleHash) {
     warmupSeq: 0,
     pendingWarmupPatch: null,
     warmupOptimistic: null,
+    updateSeq: 0,
+    pendingUpdateAction: null,
+    updateOptimistic: null,
+    updateCopiedUntil: 0,
+    updateCopyTimer: null,
     lastPopKey: null,
     lastPopHtml: '',
     lastModelName: '',
@@ -958,49 +981,53 @@ function mountHud(ownerTs, bundleHash) {
         padding-top: 8px;
         border-top: 1px solid color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
       }
-      .mb-relay-toggle {
-        width: 100%;
+      .mb-relay-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 12%, transparent);
+        gap: 6px;
+        padding: 4px 8px;
         border-radius: 7px;
+        border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 12%, transparent);
         background: color-mix(in srgb, var(--foreground, #71717a) 4.5%, transparent);
+        transition: background-color 0.14s ease, border-color 0.14s ease;
+      }
+      .mb-relay-head:hover {
+        background: color-mix(in srgb, var(--foreground, #71717a) 8%, transparent);
+        border-color: color-mix(in srgb, var(--foreground, #71717a) 22%, transparent);
+      }
+      .mb-relay-toggle {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        border: none;
+        background: transparent;
         color: inherit;
         font: inherit;
         font-size: 11px;
         font-weight: 500;
-        padding: 5px 8px;
+        padding: 1px 0;
         cursor: pointer;
         opacity: 0.92;
-        transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+        text-align: left;
       }
-      .mb-relay-toggle:hover {
-        opacity: 1;
-        background: color-mix(in srgb, var(--foreground, #71717a) 8%, transparent);
-        border-color: color-mix(in srgb, var(--foreground, #71717a) 22%, transparent);
-      }
+      .mb-relay-toggle:hover { opacity: 1; }
       .mb-relay-toggle-r {
         display: inline-flex;
         align-items: center;
         gap: 5px;
         font-size: 10.5px;
-        opacity: 0.78;
+        opacity: 0.72;
+        white-space: nowrap;
       }
-      .mb-relay-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: color-mix(in srgb, var(--foreground, #71717a) 38%, transparent);
-        flex-shrink: 0;
-      }
-      .mb-relay-dot[data-on="true"] { background: #10b981; }
       .mb-relay-panel {
-        margin-top: 8px;
+        margin-top: 7px;
         display: flex;
         flex-direction: column;
-        gap: 7px;
+        gap: 6px;
       }
       .mb-relay-row {
         display: flex;
@@ -1041,11 +1068,6 @@ function mountHud(ownerTs, bundleHash) {
         opacity: 0.6;
         margin-top: -2px;
       }
-      .mb-relay-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 4px;
-      }
       .mb-relay-chip {
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 14%, transparent);
         background: transparent;
@@ -1069,16 +1091,16 @@ function mountHud(ownerTs, bundleHash) {
       .mb-relay-range {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 4px;
       }
       .mb-relay-input {
-        width: 66px;
-        padding: 3.5px 6px;
-        border-radius: 6px;
+        width: 52px;
+        padding: 2.5px 4px;
+        border-radius: 5px;
         border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 18%, transparent);
         background: color-mix(in srgb, var(--foreground, #71717a) 4%, transparent);
         color: inherit;
-        font-size: 11px;
+        font-size: 10.5px;
         text-align: center;
         outline: none;
       }
@@ -1106,6 +1128,105 @@ function mountHud(ownerTs, bundleHash) {
         font-size: 10px;
         opacity: 0.66;
       }
+      .mb-upd-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #0ea5e9;
+        flex-shrink: 0;
+        margin-left: 2px;
+      }
+      .mb-upd-box {
+        margin-top: 8px;
+        padding: 7px 9px;
+        border-radius: 8px;
+        border: 1px solid color-mix(in srgb, #0ea5e9 34%, transparent);
+        background: color-mix(in srgb, #0ea5e9 8%, transparent);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .mb-upd-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 11px;
+      }
+      .mb-upd-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-weight: 600;
+        min-width: 0;
+      }
+      .mb-upd-ver {
+        font-weight: 500;
+        opacity: 0.72;
+        font-size: 10.5px;
+        white-space: nowrap;
+      }
+      .mb-upd-dismiss {
+        border: none;
+        background: transparent;
+        color: inherit;
+        opacity: 0.5;
+        cursor: pointer;
+        padding: 0 3px;
+        font-size: 13px;
+        line-height: 1;
+        border-radius: 4px;
+        transition: opacity 0.14s ease, background-color 0.14s ease;
+      }
+      .mb-upd-dismiss:hover {
+        opacity: 0.95;
+        background: color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
+      }
+      .mb-upd-actions {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .mb-upd-btn {
+        border: 1px solid color-mix(in srgb, #0ea5e9 52%, transparent);
+        background: color-mix(in srgb, #0ea5e9 16%, transparent);
+        color: inherit;
+        font: inherit;
+        font-size: 10.5px;
+        font-weight: 600;
+        padding: 2.5px 8px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: background-color 0.14s ease, opacity 0.14s ease;
+      }
+      .mb-upd-btn:hover:not(:disabled) {
+        background: color-mix(in srgb, #0ea5e9 26%, transparent);
+      }
+      .mb-upd-btn:disabled { opacity: 0.6; cursor: default; }
+      .mb-upd-link {
+        border: 1px solid color-mix(in srgb, var(--foreground, #71717a) 16%, transparent);
+        background: transparent;
+        color: inherit;
+        text-decoration: none;
+        font: inherit;
+        font-size: 10.5px;
+        padding: 2.5px 7px;
+        border-radius: 6px;
+        cursor: pointer;
+        opacity: 0.8;
+        transition: opacity 0.14s ease, background-color 0.14s ease;
+      }
+      .mb-upd-link:hover {
+        opacity: 1;
+        background: color-mix(in srgb, var(--foreground, #71717a) 8%, transparent);
+      }
+      .mb-upd-msg {
+        font-size: 10.5px;
+        line-height: 1.4;
+      }
+      .mb-upd-ok { color: var(--hud-ok-txt, #059669); font-weight: 500; }
+      .mb-upd-err { color: var(--hud-warn-txt, #d97706); }
     </style>
     <div class="mb-host-inner">
       <div class="mb-wrap" data-el="wrap" data-solo="false">
@@ -1141,6 +1262,7 @@ function mountHud(ownerTs, bundleHash) {
           <div class="mb-seg mb-seg-quota" data-key="quota" tabindex="0" role="button" aria-haspopup="dialog" aria-expanded="false" hidden>
             ${Q5_PILL_HTML}
             <span class="mb-qwk-sub mb-num" data-el="qWk"></span>
+            <span class="mb-upd-dot" data-el="updDot" hidden></span>
           </div>
         </div>
       </div>
@@ -1233,6 +1355,29 @@ function mountHud(ownerTs, bundleHash) {
     state.warmupOptimistic = next;
     state.pendingWarmupPatch = { id, patch: next };
     refreshPopover();
+  };
+
+  const getEffectiveUpdate = d => {
+    const base = d?.update || {};
+    const opt = state.updateOptimistic || {};
+    const status = opt.status || base.status || 'idle';
+    const dismissed = Boolean(
+      base.dismissed || (opt.dismissedVersion && base.latestVersion && opt.dismissedVersion === base.latestVersion),
+    );
+    return {
+      ...base,
+      status,
+      dismissed,
+      hasUpdate: Boolean(base.hasUpdate && !dismissed),
+    };
+  };
+
+  const emitUpdateAction = (action, optimistic = null) => {
+    state.updateSeq += 1;
+    const id = `${Date.now()}-${state.updateSeq}-${Math.random().toString(36).slice(2, 6)}`;
+    state.updateOptimistic = optimistic;
+    state.pendingUpdateAction = { id, action };
+    render();
   };
 
   const isClockStr = (s, allow24 = false) => {
@@ -1392,16 +1537,12 @@ function mountHud(ownerTs, bundleHash) {
       const summaryTxt = envOff
         ? t.relayEnvDisabled
         : (!awCfg.enabled
-          ? t.relayOff
+          ? ''
           : (anyInFlight
-            ? `${t.relayOn} · ${t.relayRunning}`
-            : (nextTriggerMs ? `${t.relayOn} · ${fmtLocalClock(nextTriggerMs)}` : `${t.relayOn} · ${t.relayStandby}`)));
+            ? t.relayRunning
+            : (nextTriggerMs ? fmtLocalClock(nextTriggerMs) : t.relayStandby)));
 
-      const windowPresets = [
-        { start: '08:00', end: '22:00', label: '08:00–22:00' },
-        { start: '09:00', end: '21:00', label: '09:00–21:00' },
-        { start: '00:00', end: '24:00', label: t.relayAllDay },
-      ];
+      const isAllDay = awCfg.activeStart === '00:00' && awCfg.activeEnd === '24:00';
 
       const poolStatusRows = targetPools.map(k => {
         const ps = poolMap[k] || {};
@@ -1431,12 +1572,6 @@ function mountHud(ownerTs, bundleHash) {
 
       const relayBody = state.relayOpen ? `
         <div class="mb-relay-panel">
-          <div class="mb-relay-row">
-            <span class="mb-foot-lbl">${t.relayEnableLabel}</span>
-            <button type="button" class="mb-switch" role="switch" data-action="toggle-relay-enabled" aria-checked="${relayActive ? 'true' : 'false'}" aria-label="${esc(t.relayEnableLabel)}" ${envOff ? 'disabled' : ''}>
-              <span class="mb-switch-knob"></span>
-            </button>
-          </div>
           <div class="mb-relay-note">${t.relayNote}</div>
           <div class="mb-relay-row">
             <span class="mb-foot-lbl">${t.relayPoolLabel}</span>
@@ -1459,10 +1594,8 @@ function mountHud(ownerTs, bundleHash) {
               <input type="text" class="mb-relay-input mb-mono" data-el="relayStart" value="${esc(awCfg.activeStart)}" aria-label="${esc(t.relayWindowLabel)} start" />
               <span class="mb-sep">–</span>
               <input type="text" class="mb-relay-input mb-mono" data-el="relayEnd" value="${esc(awCfg.activeEnd)}" aria-label="${esc(t.relayWindowLabel)} end" />
+              <button type="button" class="mb-relay-chip" data-action="set-relay-window" data-start="${isAllDay ? '08:00' : '00:00'}" data-end="${isAllDay ? '22:00' : '24:00'}" data-active="${isAllDay ? 'true' : 'false'}">${esc(t.relayAllDay)}</button>
             </div>
-          </div>
-          <div class="mb-relay-chips">
-            ${windowPresets.map(p => `<button type="button" class="mb-relay-chip mb-mono" data-action="set-relay-window" data-start="${p.start}" data-end="${p.end}" data-active="${awCfg.activeStart === p.start && awCfg.activeEnd === p.end ? 'true' : 'false'}">${esc(p.label)}</button>`).join('')}
           </div>
           <div class="mb-relay-status">
             ${poolStatusRows}
@@ -1470,16 +1603,71 @@ function mountHud(ownerTs, bundleHash) {
           </div>
         </div>
       ` : '';
+      const upd = getEffectiveUpdate(d);
+      const showUpdCard = Boolean(
+        upd.latestVersion && (upd.hasUpdate || ['updating', 'updated-restart', 'updated-reload', 'dirty-worktree', 'error'].includes(upd.status)),
+      );
+      let updateCardHtml = '';
+      if (showUpdCard) {
+        const canAutoUpdate = upd.installMode === 'git-clone' || upd.installMode === 'symlink-releases';
+        const safeRelUrl = typeof upd.releaseUrl === 'string' && upd.releaseUrl.startsWith('https://github.com/')
+          ? upd.releaseUrl
+          : '';
+        const notesHtml = safeRelUrl
+          ? `<a class="mb-upd-link" href="${esc(safeRelUrl)}" target="_blank" rel="noopener noreferrer">${t.updNotes} ↗</a>`
+          : '';
+        const copiedActive = Date.now() < state.updateCopiedUntil;
+        const copyCmdBtn = `<button type="button" class="mb-upd-link" data-action="copy-update-cmd">${copiedActive ? t.copied : t.updCopyCmd}</button>`;
+        const showDismiss = upd.status === 'idle' || upd.status === 'dirty-worktree' || upd.status === 'error';
+        const dismissHtml = showDismiss
+          ? `<button type="button" class="mb-upd-dismiss" data-action="dismiss-update" title="${esc(t.updDismiss)}" aria-label="${esc(t.updDismiss)}">×</button>`
+          : '';
+
+        let bodyHtml = '';
+        if (upd.status === 'updating') {
+          bodyHtml = `<div class="mb-upd-actions"><button type="button" class="mb-upd-btn" disabled>${t.updUpdating}</button>${notesHtml}</div>`;
+        } else if (upd.status === 'updated-restart') {
+          bodyHtml = `<div class="mb-upd-msg mb-upd-ok">${esc(t.updRestarting.replace('{v}', upd.latestVersion))}</div>`;
+        } else if (upd.status === 'updated-reload') {
+          bodyHtml = `<div class="mb-upd-msg mb-upd-ok">${esc(t.updReload.replace('{v}', upd.latestVersion))}</div>`;
+        } else if (upd.status === 'dirty-worktree' || !canAutoUpdate) {
+          const hint = upd.status === 'dirty-worktree' ? t.updDirty : t.updManual;
+          bodyHtml = `<div class="mb-upd-msg mb-upd-err">${esc(hint)}</div><div class="mb-upd-actions">${copyCmdBtn}${notesHtml}</div>`;
+        } else if (upd.status === 'error') {
+          bodyHtml = `${upd.error ? `<div class="mb-upd-msg mb-upd-err">${esc(upd.error)}</div>` : ''}<div class="mb-upd-actions"><button type="button" class="mb-upd-btn" data-action="run-update">${t.updRetry}</button>${copyCmdBtn}${notesHtml}</div>`;
+        } else {
+          bodyHtml = `<div class="mb-upd-actions"><button type="button" class="mb-upd-btn" data-action="run-update">${t.updNow}</button>${notesHtml}</div>`;
+        }
+
+        const verPair = upd.currentVersion
+          ? `v${upd.currentVersion} → v${upd.latestVersion}`
+          : `v${upd.latestVersion}`;
+        updateCardHtml = `
+          <div class="mb-upd-box" data-el="updBox">
+            <div class="mb-upd-head">
+              <span class="mb-upd-title"><i class="mb-upd-dot" style="margin-left:0"></i><span>${t.updAvail}</span><span class="mb-upd-ver mb-num">${esc(verPair)}</span></span>
+              ${dismissHtml}
+            </div>
+            ${bodyHtml}
+          </div>
+        `;
+      }
       return `
         <div class="mb-pop-title"><span>${t.quotaTitle}</span>${pinHtml ? `<span class="mb-pop-title-r">${pinHtml}</span>` : ''}</div>
         ${poolsHtml}
         <div class="mb-relay-box">
-          <button type="button" class="mb-relay-toggle" data-action="toggle-relay" aria-expanded="${state.relayOpen ? 'true' : 'false'}">
-            <span>${t.relayToggle}</span>
-            <span class="mb-relay-toggle-r"><i class="mb-relay-dot" data-on="${relayActive ? 'true' : 'false'}"></i><span class="mb-num">${esc(summaryTxt)}</span><span>${state.relayOpen ? '▾' : '▸'}</span></span>
-          </button>
+          <div class="mb-relay-head">
+            <button type="button" class="mb-relay-toggle" data-action="toggle-relay" aria-expanded="${state.relayOpen ? 'true' : 'false'}">
+              <span>${t.relayToggle}</span>
+              <span class="mb-relay-toggle-r">${summaryTxt ? `<span class="mb-num">${esc(summaryTxt)}</span>` : ''}<span>${state.relayOpen ? '▾' : '▸'}</span></span>
+            </button>
+            <button type="button" class="mb-switch" role="switch" data-action="toggle-relay-enabled" aria-checked="${relayActive ? 'true' : 'false'}" aria-label="${esc(t.relayEnableLabel)}" ${envOff ? 'disabled' : ''}>
+              <span class="mb-switch-knob"></span>
+            </button>
+          </div>
           ${relayBody}
         </div>
+        ${updateCardHtml}
         <div class="mb-pop-foot">
           <span class="mb-foot-lbl">${t.langLabel}</span>
           <div class="mb-seg-ctrl" role="group" aria-label="Language">
@@ -1550,6 +1738,7 @@ function mountHud(ownerTs, bundleHash) {
       relayEnableBtn.onclick = e => {
         e.stopPropagation();
         if (state.data?.autoWarmup?.envDisabled) return;
+        state.pinnedKey = 'quota';
         const cur = getEffectiveWarmupCfg(state.data);
         emitWarmupPatch({ enabled: !cur.enabled });
       };
@@ -1594,6 +1783,41 @@ function mountHud(ownerTs, bundleHash) {
     };
     bindClockInput(relayStartInput, 'activeStart', false);
     bindClockInput(relayEndInput, 'activeEnd', true);
+
+    const runUpdBtn = popEl.querySelector('[data-action="run-update"]');
+    if (runUpdBtn) {
+      runUpdBtn.onclick = e => {
+        e.stopPropagation();
+        state.pinnedKey = 'quota';
+        emitUpdateAction({ type: 'update-now' }, { status: 'updating' });
+      };
+    }
+    const dismissUpdBtn = popEl.querySelector('[data-action="dismiss-update"]');
+    if (dismissUpdBtn) {
+      dismissUpdBtn.onclick = e => {
+        e.stopPropagation();
+        const ver = state.data?.update?.latestVersion || '';
+        emitUpdateAction({ type: 'dismiss', version: ver }, { dismissedVersion: ver, status: 'idle' });
+      };
+    }
+    const copyUpdBtn = popEl.querySelector('[data-action="copy-update-cmd"]');
+    if (copyUpdBtn) {
+      copyUpdBtn.onclick = e => {
+        e.stopPropagation();
+        const isWin = /Win/i.test(navigator?.userAgent || '');
+        const cmd = isWin
+          ? 'git -C "$env:USERPROFILE\\.gemini\\config\\plugins\\antigravity-hud" pull --ff-only'
+          : 'git -C ~/.gemini/config/plugins/antigravity-hud pull --ff-only';
+        navigator.clipboard?.writeText(cmd).catch(() => {});
+        state.updateCopiedUntil = Date.now() + 1200;
+        refreshPopover();
+        clearTimeout(state.updateCopyTimer);
+        state.updateCopyTimer = setTimeout(() => {
+          state.updateCopyTimer = null;
+          if (!state.disposed) refreshPopover();
+        }, 1250);
+      };
+    }
   }
 
   function scheduleResetTick(needed) {
@@ -2042,6 +2266,11 @@ function mountHud(ownerTs, bundleHash) {
         }
       }
     }
+    const updEff = getEffectiveUpdate(d);
+    const updDotEl = el('updDot');
+    if (updDotEl) {
+      updDotEl.hidden = !(hasQuota && updEff.hasUpdate && updEff.status === 'idle');
+    }
     sQuota.hidden = !hasQuota;
     el('divQuota').hidden = !(showConv && !slots.ctxInline && hasQuota);
     el('wrap').hidden = !showConv && !hasQuota;
@@ -2343,6 +2572,7 @@ function mountHud(ownerTs, bundleHash) {
         hidden: document.visibilityState === 'hidden',
         model: readActiveModelName(box),
         warmupPatch: state.pendingWarmupPatch,
+        updateAction: state.pendingUpdateAction,
       };
     },
     apply(payload, path, expectedOwner) {
@@ -2358,6 +2588,15 @@ function mountHud(ownerTs, bundleHash) {
           state.warmupOptimistic = null;
         }
       }
+      if (state.pendingUpdateAction) {
+        const upd = payload?.update;
+        const acked = upd?.ackId === state.pendingUpdateAction.id
+          || (Array.isArray(upd?.ackIds) && upd.ackIds.includes(state.pendingUpdateAction.id));
+        if (acked) {
+          state.pendingUpdateAction = null;
+          state.updateOptimistic = null;
+        }
+      }
       return render();
     },
     dispose() {
@@ -2368,6 +2607,7 @@ function mountHud(ownerTs, bundleHash) {
       clearTimeout(state.resetTimer);
       clearTimeout(state.compactTimer);
       clearTimeout(state.observerTimer);
+      clearTimeout(state.updateCopyTimer);
       stopGaugeLoop();
       observer.disconnect();
       themeObserver.disconnect();
