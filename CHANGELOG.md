@@ -2,6 +2,13 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.2.1] - 2026-12-21
+
+### Added
+
+- **Footer version indicator & manual update check**: displays a subtle version label (e.g. `v1.2.1`) beside the language toggle in the Quota popover footer; clicking it triggers an immediate `check-now` request with inline `Checking…` / `Up to date ✓` / `Check failed` feedback (and un-dismisses a previously dismissed newer release if found).
+- **Plugin manifest metadata**: added `homepage` and `repository` fields to `plugin.json`.
+
 ## [1.2.0] - 2026-12-20
 
 ### Added

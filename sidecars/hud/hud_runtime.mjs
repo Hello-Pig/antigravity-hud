@@ -97,6 +97,10 @@ function mountHud(ownerTs, bundleHash) {
       updNotes: '更新日志',
       updCopyCmd: '复制命令',
       updDismiss: '忽略此版本',
+      updCheckTip: '点击检查更新',
+      updChecking: '检查中…',
+      updUpToDate: '已是最新 ✓',
+      updCheckFail: '检查失败',
     },
     en: {
       turnUnitSingle: ' turn',
@@ -180,6 +184,10 @@ function mountHud(ownerTs, bundleHash) {
       updNotes: 'Release notes',
       updCopyCmd: 'Copy command',
       updDismiss: 'Dismiss',
+      updCheckTip: 'Click to check for updates',
+      updChecking: 'Checking…',
+      updUpToDate: 'Up to date ✓',
+      updCheckFail: 'Check failed',
     },
   };
 
@@ -211,6 +219,7 @@ function mountHud(ownerTs, bundleHash) {
     updateOptimistic: null,
     updateCopiedUntil: 0,
     updateCopyTimer: null,
+    updateCheckTimer: null,
     lastPopKey: null,
     lastPopHtml: '',
     lastModelName: '',
@@ -1227,6 +1236,33 @@ function mountHud(ownerTs, bundleHash) {
       }
       .mb-upd-ok { color: var(--hud-ok-txt, #059669); font-weight: 500; }
       .mb-upd-err { color: var(--hud-warn-txt, #d97706); }
+      .mb-foot-l {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .mb-ver-btn {
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 10px;
+        padding: 1.5px 5px;
+        border-radius: 5px;
+        opacity: 0.46;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: opacity 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+      }
+      .mb-ver-btn:hover:not(:disabled) {
+        opacity: 0.92;
+        background: color-mix(in srgb, var(--foreground, #71717a) 9%, transparent);
+      }
+      .mb-ver-btn:disabled { cursor: default; opacity: 0.65; }
+      .mb-ver-btn[data-state="ok"] { opacity: 0.95; color: var(--hud-ok-txt, #059669); font-weight: 500; }
+      .mb-ver-btn[data-state="err"] { opacity: 0.95; color: var(--hud-warn-txt, #d97706); }
+      .mb-ver-static { font-size: 10px; opacity: 0.42; white-space: nowrap; }
     </style>
     <div class="mb-host-inner">
       <div class="mb-wrap" data-el="wrap" data-solo="false">
@@ -1361,12 +1397,14 @@ function mountHud(ownerTs, bundleHash) {
     const base = d?.update || {};
     const opt = state.updateOptimistic || {};
     const status = opt.status || base.status || 'idle';
+    const checking = Boolean(opt.checking || base.checking);
     const dismissed = Boolean(
       base.dismissed || (opt.dismissedVersion && base.latestVersion && opt.dismissedVersion === base.latestVersion),
     );
     return {
       ...base,
       status,
+      checking,
       dismissed,
       hasUpdate: Boolean(base.hasUpdate && !dismissed),
     };
@@ -1652,6 +1690,26 @@ function mountHud(ownerTs, bundleHash) {
           </div>
         `;
       }
+      let verFootHtml = '';
+      if (upd.currentVersion) {
+        const manualAge = upd.lastManualCheckMs ? (Date.now() - upd.lastManualCheckMs) : Infinity;
+        const showRecentManual = !upd.hasUpdate && !upd.checking && manualAge >= 0 && manualAge < 3500;
+        let verTxt = `v${upd.currentVersion}`;
+        let verState = 'idle';
+        if (upd.checking) {
+          verTxt = t.updChecking;
+          verState = 'checking';
+        } else if (showRecentManual && upd.lastCheckResult === 'up-to-date') {
+          verTxt = t.updUpToDate;
+          verState = 'ok';
+        } else if (showRecentManual && upd.lastCheckResult === 'error') {
+          verTxt = t.updCheckFail;
+          verState = 'err';
+        }
+        verFootHtml = upd.envDisabled
+          ? `<span class="mb-ver-static mb-num">v${esc(upd.currentVersion)}</span>`
+          : `<button type="button" class="mb-ver-btn mb-num" data-action="check-update" data-state="${verState}" title="${esc(t.updCheckTip)}" ${upd.checking ? 'disabled' : ''}>${esc(verTxt)}</button>`;
+      }
       return `
         <div class="mb-pop-title"><span>${t.quotaTitle}</span>${pinHtml ? `<span class="mb-pop-title-r">${pinHtml}</span>` : ''}</div>
         ${poolsHtml}
@@ -1669,7 +1727,10 @@ function mountHud(ownerTs, bundleHash) {
         </div>
         ${updateCardHtml}
         <div class="mb-pop-foot">
-          <span class="mb-foot-lbl">${t.langLabel}</span>
+          <span class="mb-foot-l">
+            <span class="mb-foot-lbl">${t.langLabel}</span>
+            ${verFootHtml}
+          </span>
           <div class="mb-seg-ctrl" role="group" aria-label="Language">
             <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="zh" data-active="${state.lang === 'zh' ? 'true' : 'false'}">中文</button>
             <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="en" data-active="${state.lang === 'en' ? 'true' : 'false'}">EN</button>
@@ -1798,6 +1859,15 @@ function mountHud(ownerTs, bundleHash) {
         e.stopPropagation();
         const ver = state.data?.update?.latestVersion || '';
         emitUpdateAction({ type: 'dismiss', version: ver }, { dismissedVersion: ver, status: 'idle' });
+      };
+    }
+    const checkUpdBtn = popEl.querySelector('[data-action="check-update"]');
+    if (checkUpdBtn) {
+      checkUpdBtn.onclick = e => {
+        e.stopPropagation();
+        if (state.data?.update?.envDisabled) return;
+        state.pinnedKey = 'quota';
+        emitUpdateAction({ type: 'check-now' }, { checking: true });
       };
     }
     const copyUpdBtn = popEl.querySelector('[data-action="copy-update-cmd"]');
@@ -2271,6 +2341,17 @@ function mountHud(ownerTs, bundleHash) {
     if (updDotEl) {
       updDotEl.hidden = !(hasQuota && updEff.hasUpdate && updEff.status === 'idle');
     }
+    clearTimeout(state.updateCheckTimer);
+    state.updateCheckTimer = null;
+    if (updEff.lastManualCheckMs && !updEff.checking && !updEff.hasUpdate) {
+      const leftMs = 3550 - (Date.now() - updEff.lastManualCheckMs);
+      if (leftMs > 0) {
+        state.updateCheckTimer = setTimeout(() => {
+          state.updateCheckTimer = null;
+          if (!state.disposed) refreshPopover();
+        }, leftMs);
+      }
+    }
     sQuota.hidden = !hasQuota;
     el('divQuota').hidden = !(showConv && !slots.ctxInline && hasQuota);
     el('wrap').hidden = !showConv && !hasQuota;
@@ -2608,6 +2689,7 @@ function mountHud(ownerTs, bundleHash) {
       clearTimeout(state.compactTimer);
       clearTimeout(state.observerTimer);
       clearTimeout(state.updateCopyTimer);
+      clearTimeout(state.updateCheckTimer);
       stopGaugeLoop();
       observer.disconnect();
       themeObserver.disconnect();

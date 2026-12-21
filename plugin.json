@@ -1,9 +1,11 @@
 {
   "name": "antigravity-hud",
   "displayName": "Antigravity HUD",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "Hello-Pig",
   "license": "MIT",
+  "homepage": "https://github.com/Hello-Pig/antigravity-hud#readme",
+  "repository": "https://github.com/Hello-Pig/antigravity-hud",
   "description": "Lightweight native-feel HUD below the Antigravity composer: live stream speed gauge, turns, cache hit rate, cumulative tokens, inline context usage with one-click /compact, and 5h/weekly quota.",
   "logo": "logo.svg"
 }

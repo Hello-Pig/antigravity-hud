@@ -93,8 +93,8 @@ test('Quota popover provides collapsible reset-only Auto Relay controls synced v
   }
 });
 
-test('HUD includes subtle update dot and one-click update card synced via updateAction', () => {
-  for (const token of ['updDot', 'mb-upd-box', 'run-update', 'dismiss-update', 'copy-update-cmd', 'updateAction', 'updateCopyTimer', '立即更新', 'Update now']) {
+test('HUD includes subtle update dot, footer version check button, and one-click update card synced via updateAction', () => {
+  for (const token of ['updDot', 'mb-upd-box', 'run-update', 'dismiss-update', 'check-update', 'copy-update-cmd', 'updateAction', 'updateCopyTimer', 'updateCheckTimer', '立即更新', 'Update now', '已是最新 ✓']) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });

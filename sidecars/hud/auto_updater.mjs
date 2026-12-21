@@ -361,6 +361,9 @@ export function createAutoUpdaterController({
   const ackIds = [];
   let status = 'idle';
   let lastError = '';
+  let lastCheckResult = '';
+  let lastManualCheckMs = 0;
+  let manualCheckPending = false;
   let stopped = false;
   let checkTimer = null;
   let restartTimer = null;
@@ -406,30 +409,46 @@ export function createAutoUpdaterController({
     checkTimer.unref?.();
   };
 
-  async function checkNow({ force = false } = {}) {
+  async function checkNow({ force = false, manual = false } = {}) {
     if (stopped || envDisabled) return getPublicState();
     const ts = now();
-    if (!force && persisted.lastCheckedMs && (ts - persisted.lastCheckedMs) < checkIntervalMs) {
+    if (!force && !manual && persisted.lastCheckedMs && (ts - persisted.lastCheckedMs) < checkIntervalMs) {
       return getPublicState();
     }
+    if (manual) manualCheckPending = true;
     if (checkPromise) return checkPromise;
     checkPromise = (async () => {
       try {
         const latest = await fetchLatest();
         if (latest?.version && latest?.tag) {
           const prevLatest = persisted.latestVersion;
-          persisted.lastCheckedMs = now();
+          const finishMs = now();
+          persisted.lastCheckedMs = finishMs;
           persisted.latestVersion = latest.version;
           persisted.latestTag = latest.tag;
           persisted.releaseUrl = latest.releaseUrl || `https://github.com/${repoSlug}/releases/tag/${latest.tag}`;
-          if (isNewerVersion(latest.version, installedVersion) && latest.version !== prevLatest) {
+          const newer = isNewerVersion(latest.version, installedVersion);
+          lastCheckResult = newer ? 'available' : 'up-to-date';
+          if (manualCheckPending) {
+            lastManualCheckMs = finishMs;
+            if (newer && persisted.dismissedVersion === latest.version) {
+              persisted.dismissedVersion = '';
+            }
+          }
+          if (newer && latest.version !== prevLatest) {
             onLog(`update available current=${installedVersion} latest=${latest.version} mode=${installInfo.mode}`);
           }
           persist();
+        } else {
+          lastCheckResult = 'error';
+          if (manualCheckPending) lastManualCheckMs = now();
         }
       } catch {
         // Silent failure when offline or GitHub is unreachable; do not poison 12h cache
+        lastCheckResult = 'error';
+        if (manualCheckPending) lastManualCheckMs = now();
       } finally {
+        manualCheckPending = false;
         checkPromise = null;
       }
       return getPublicState();
@@ -487,7 +506,7 @@ export function createAutoUpdaterController({
     } else if (action.type === 'update-now') {
       startUpdate();
     } else if (action.type === 'check-now') {
-      void checkNow({ force: true });
+      void checkNow({ force: true, manual: true });
     }
     return getPublicState();
   }
@@ -517,6 +536,9 @@ export function createAutoUpdaterController({
       installMode: installInfo.mode,
       status,
       error: lastError,
+      checking: Boolean(checkPromise),
+      lastCheckResult,
+      lastManualCheckMs,
       lastCheckedMs: persisted.lastCheckedMs || 0,
     };
   }

@@ -282,6 +282,18 @@ test('failed or offline checkNow does not poison the 12h cache', async () => {
     assert.equal(second.hasUpdate, true);
     assert.equal(second.latestVersion, '1.2.0');
 
+    // Dismiss v1.2.0, then manual check-now un-dismisses so user sees available update again
+    ctrl.handleAction({ type: 'dismiss', version: '1.2.0' }, 'd1');
+    assert.equal(ctrl.getPublicState().hasUpdate, false);
+    fakeNow += 5_000;
+    ctrl.handleAction({ type: 'check-now' }, 'c1');
+    assert.equal(ctrl.getPublicState().checking, true);
+    await ctrl.waitForIdle();
+    assert.equal(ctrl.getPublicState().checking, false);
+    assert.equal(ctrl.getPublicState().hasUpdate, true);
+    assert.equal(ctrl.getPublicState().lastCheckResult, 'available');
+    assert.equal(ctrl.getPublicState().lastManualCheckMs, fakeNow);
+
     ctrl.stop();
   } finally {
     rmSync(root, { recursive: true, force: true });

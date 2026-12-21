@@ -330,6 +330,56 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         out.updDotHiddenAfterUpdate = host.shadowRoot.querySelector('[data-el="updDot"]')?.hidden;
         out.updBoxAfterReload = pop.querySelector('[data-el="updBox"]')?.textContent?.replace(/\\s+/g, ' ').trim();
 
+        // 5c. Footer version button triggers manual check-now and shows "已是最新 ✓" when up to date
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          update: {
+            ackId: '',
+            ackIds: [],
+            envDisabled: false,
+            currentVersion: '1.2.0',
+            latestVersion: '',
+            latestTag: '',
+            releaseUrl: '',
+            hasUpdate: false,
+            dismissed: false,
+            installMode: 'git-clone',
+            status: 'idle',
+            error: '',
+            checking: false,
+            lastCheckResult: '',
+            lastManualCheckMs: 0,
+            lastCheckedMs: Date.now(),
+          },
+        }, location.pathname, 2);
+        const verBtn = pop.querySelector('[data-action="check-update"]');
+        out.verBtnInitial = verBtn?.textContent;
+        verBtn?.click();
+        out.checkAction = globalThis.__antigravityHud.readState(2).updateAction;
+        out.verBtnChecking = pop.querySelector('[data-action="check-update"]')?.textContent;
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          update: {
+            ackId: out.checkAction.id,
+            ackIds: [out.checkAction.id],
+            envDisabled: false,
+            currentVersion: '1.2.0',
+            latestVersion: '',
+            latestTag: '',
+            releaseUrl: '',
+            hasUpdate: false,
+            dismissed: false,
+            installMode: 'git-clone',
+            status: 'idle',
+            error: '',
+            checking: false,
+            lastCheckResult: 'up-to-date',
+            lastManualCheckMs: Date.now(),
+            lastCheckedMs: Date.now(),
+          },
+        }, location.pathname, 2);
+        out.verBtnUpToDate = pop.querySelector('[data-action="check-update"]')?.textContent;
+
         // 6. Dispose cleans everything
         globalThis.__antigravityHud.dispose();
         out.afterDispose = {
@@ -441,6 +491,11 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.equal(res.updateActionAfterAck, null);
     assert.equal(res.updDotHiddenAfterUpdate, true);
     assert.ok(res.updBoxAfterReload.includes('已切换至 v1.2.0'));
+
+    assert.equal(res.verBtnInitial, 'v1.2.0');
+    assert.deepEqual(res.checkAction?.action, { type: 'check-now' });
+    assert.equal(res.verBtnChecking, '检查中…');
+    assert.equal(res.verBtnUpToDate, '已是最新 ✓');
 
     assert.deepEqual(res.afterDispose, { hasHost: false, hasCtx: false, hasGlobal: false });
   } finally {
