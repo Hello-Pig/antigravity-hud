@@ -2,6 +2,13 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.2.3] - 2026-12-24
+
+### Improved
+
+- **Layered hover tooltips vs. click-to-expand details**: hovering **Speed**, **Session/Cache**, or **Context** now shows a clean, single-line compact tooltip (`pointer-events: none`) with key metrics so passing the cursor near the composer or Send button never covers the UI; clicking expands the full breakdown popover. Hovering the right-side **Quota** capsule continues to open the full multi-pool popover immediately for fast glances.
+- **README preview compatibility**: sized the GitHub CI badge explicitly (`90×20`) and replaced third-party `img.shields.io` badges with clean inline metadata links so README renders cleanly in Antigravity's built-in plugin preview as well as on GitHub.
+
 ## [1.2.2] - 2026-12-24
 
 ### Added

@@ -139,6 +139,12 @@ test('speed popover shows decode + overall speed, relabels short streams, and sh
   }
 });
 
+test('HUD shows compact hover tips for speed/total/ctx and full hover popover for quota', () => {
+  for (const token of ['buildTooltipHtml', '.mb-pop[data-mode="tip"]', "activeKey === 'quota' || state.pinnedKey === activeKey", "isDetail ? 'dialog' : 'tooltip'", 'mb-tip-line']) {
+    assert.ok(code.includes(token), `missing ${token}`);
+  }
+});
+
 test('dark theme contrast tokens and theme observer are wired and cleaned up on dispose', () => {
   for (const token of [
     ':host([data-theme="dark"])',

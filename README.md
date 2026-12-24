@@ -35,7 +35,7 @@
 
 ## Interactive Popovers
 
-Hover any metric segment to preview, or click to pin:
+Hover speed, cache, or context for a compact one-line preview and click to expand full details; hover the Quota capsule to inspect all model pools right away (click to pin):
 
 <p align="center">
   <img src="./docs/assets/preview-popovers.png" width="860" alt="Speed, Session & Cache, and Context Window popovers" />

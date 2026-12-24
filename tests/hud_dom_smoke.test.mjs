@@ -164,8 +164,9 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         }, location.pathname, 2);
         out.boundarySpeedText = speedVal?.textContent;
 
-        // Verify hover -> idle pin button -> click pin -> pinned -> click unpin
-        speedSeg.dispatchEvent(new MouseEvent('mouseenter'));
+        // Verify hover on quota -> idle pin button -> click pin -> pinned -> click unpin
+        const quotaSegInit = host.shadowRoot.querySelector('.mb-seg[data-key="quota"]');
+        quotaSegInit.dispatchEvent(new MouseEvent('mouseenter'));
         await new Promise(r => setTimeout(r, 140));
         const idlePinBtn = pop.querySelector('[data-action="pin"]');
         out.hasIdlePinBtn = Boolean(idlePinBtn);
@@ -189,7 +190,34 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
           quota: baseQuota,
         }, location.pathname, 2);
 
+        // 2b. Hovering speed/total/ctx opens compact 1-line tooltip (mode="tip"); hovering quota opens full detail (mode="detail")
+        host.shadowRoot.querySelector('[data-action="unpin"]')?.click();
+        speedSeg.dispatchEvent(new MouseEvent('mouseenter'));
+        await new Promise(r => setTimeout(r, 120));
+        out.speedHoverMode = pop.dataset.mode;
+        out.speedHoverRole = pop.getAttribute('role');
+        out.speedHoverText = pop.textContent.replace(/\\s+/g, ' ').trim();
+        out.speedHoverAriaExpanded = speedSeg.getAttribute('aria-expanded');
+
+        const totalSeg = host.shadowRoot.querySelector('.mb-seg[data-key="total"]');
+        totalSeg.dispatchEvent(new MouseEvent('mouseenter'));
+        out.totalHoverMode = pop.dataset.mode;
+        out.totalHoverText = pop.textContent.replace(/\\s+/g, ' ').trim();
+
+        const ctxSeg = ctxHost.shadowRoot.querySelector('.mb-seg[data-key="ctx"]');
+        ctxSeg.dispatchEvent(new MouseEvent('mouseenter'));
+        out.ctxHoverMode = pop.dataset.mode;
+        out.ctxHoverText = pop.textContent.replace(/\\s+/g, ' ').trim();
+
+        const quotaSeg = host.shadowRoot.querySelector('.mb-seg[data-key="quota"]');
+        quotaSeg.dispatchEvent(new MouseEvent('mouseenter'));
+        out.quotaHoverMode = pop.dataset.mode;
+        out.quotaHoverRole = pop.getAttribute('role');
+        out.quotaHoverText = pop.textContent.replace(/\\s+/g, ' ').trim();
+
+        // Clicking speed upgrades from compact tip to full detail popover
         speedSeg.click();
+        out.speedClickMode = pop.dataset.mode;
         out.normalSpeedText = speedVal?.textContent;
         out.normalSpeedUnitHidden = host.shadowRoot.querySelector('[data-el="speedUnit"]')?.hidden;
         out.normalSpeedPop = pop.textContent.replace(/\\s+/g, ' ').trim();
@@ -466,6 +494,20 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.deepEqual(res.afterIdlePinClick, { pinnedAttr: 'true', hasUnpinBtn: true });
     assert.equal(res.afterUnpinClick, 'false');
     assert.equal(res.boundarySpeedText, '100');
+
+    assert.equal(res.speedHoverMode, 'tip');
+    assert.equal(res.speedHoverRole, 'tooltip');
+    assert.equal(res.speedHoverAriaExpanded, 'false');
+    assert.ok(res.speedHoverText.includes('148.2 tok/s') && res.speedHoverText.includes('4.50s'));
+    assert.ok(!res.speedHoverText.includes('总耗时'), 'compact speed tip should not show full breakdown');
+    assert.equal(res.totalHoverMode, 'tip');
+    assert.ok(res.totalHoverText.includes('最近命中') && res.totalHoverText.includes('0%'));
+    assert.equal(res.ctxHoverMode, 'tip');
+    assert.ok(res.ctxHoverText.includes('176K') && res.ctxHoverText.includes('24K'));
+    assert.equal(res.quotaHoverMode, 'detail');
+    assert.equal(res.quotaHoverRole, 'dialog');
+    assert.ok(res.quotaHoverText.includes('模型剩余额度'));
+    assert.equal(res.speedClickMode, 'detail');
 
     assert.equal(res.normalSpeedText, '148');
     assert.equal(res.normalSpeedUnitHidden, false);

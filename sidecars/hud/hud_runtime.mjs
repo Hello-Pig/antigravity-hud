@@ -102,6 +102,15 @@ function mountHud(ownerTs, bundleHash) {
       updChecking: '检查中…',
       updUpToDate: '已是最新 ✓',
       updCheckFail: '检查失败',
+      tipDecode: '纯吐字',
+      tipOverall: '总速度',
+      tipTtft: '首字',
+      tipLatestHit: '最近命中',
+      tipInput: '输入',
+      tipReply: '回复',
+      tipRem: '剩',
+      tipUsed: '已用',
+      tipOverLimit: '已超窗',
     },
     en: {
       turnUnitSingle: ' turn',
@@ -190,6 +199,15 @@ function mountHud(ownerTs, bundleHash) {
       updChecking: 'Checking…',
       updUpToDate: 'Up to date ✓',
       updCheckFail: 'Check failed',
+      tipDecode: 'Decode',
+      tipOverall: 'Overall',
+      tipTtft: 'TTFT',
+      tipLatestHit: 'Latest',
+      tipInput: 'In',
+      tipReply: 'Reply',
+      tipRem: 'left',
+      tipUsed: 'Used',
+      tipOverLimit: 'over limit',
     },
   };
 
@@ -868,6 +886,25 @@ function mountHud(ownerTs, bundleHash) {
       .mb-pop[data-pinned="true"] {
         border-color: color-mix(in srgb, var(--foreground, #71717a) 22%, transparent);
       }
+      .mb-pop[data-mode="tip"] {
+        width: max-content;
+        max-width: min(300px, calc(100vw - 24px));
+        padding: 5px 10px;
+        border-radius: 8px;
+        font-size: 11px;
+        line-height: 1.35;
+        white-space: nowrap;
+        pointer-events: none;
+      }
+      .mb-tip-line {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+      }
+      .mb-tip-k { opacity: 0.68; }
+      .mb-tip-v { font-weight: 600; }
+      .mb-tip-sep { opacity: 0.35; }
       @media (prefers-reduced-motion: no-preference) {
         .mb-pop { transform: translateY(4px) scale(0.98); }
       }
@@ -1475,6 +1512,63 @@ function mountHud(ownerTs, bundleHash) {
     }
     return Number.isFinite(d?.context?.cacheHitPct) ? clampPct(d.context.cacheHitPct) : 0;
   };
+
+  function buildTooltipHtml(key) {
+    const d = state.data;
+    const t = I18N[state.lang];
+    if (!d) return '';
+
+    if (key === 'speed') {
+      if (d.speed) {
+        const sp = d.speed;
+        if (sp.streamTps != null) {
+          return `<span class="mb-tip-line mb-num"><span class="mb-tip-k">${t.tipDecode}</span><span class="mb-tip-v">${sp.streamTps.toFixed(1)} tok/s</span><span class="mb-tip-sep">·</span><span class="mb-tip-k">${t.tipTtft}</span><span class="mb-tip-v">${fmtSec(sp.ttft)}</span></span>`;
+        }
+        return `<span class="mb-tip-line mb-num"><span class="mb-tip-k">${t.tipOverall}</span><span class="mb-tip-v">${sp.tps.toFixed(1)} tok/s</span><span class="mb-tip-sep">·</span><span class="mb-tip-v">${fmtSec(sp.duration)}</span></span>`;
+      }
+      if (isWaitingFirstTurn(d)) {
+        return `<span class="mb-tip-line"><span class="mb-tip-k">${t.firstTurnWaiting}</span></span>`;
+      }
+      return '';
+    }
+
+    if (key === 'total' && d.sessionTotal) {
+      const st = d.sessionTotal;
+      const parts = [];
+      if (d.requestCount > 0 && d.context?.used > 0) {
+        const latestCachePct = Number.isFinite(d.context?.cacheHitPct) ? clampPct(d.context.cacheHitPct) : 0;
+        parts.push(`<span class="mb-tip-k">${t.tipLatestHit}</span><span class="mb-tip-v">${latestCachePct}%</span>`);
+      }
+      if (d.lastStepEpochMs && /gemini|claude/i.test(state.lastModelName || '')) {
+        const leftMs = 300_000 - (Date.now() - d.lastStepEpochMs);
+        const cacheTxt = leftMs > 0 ? t.cacheLeft.replace('{m}', String(Math.ceil(leftMs / 60_000))) : t.cacheExpired;
+        parts.push(`<span class="${leftMs > 0 ? 'mb-tip-v' : 'mb-tip-k'}">${esc(cacheTxt)}</span>`);
+      }
+      if (!parts.length) {
+        parts.push(`<span class="mb-tip-k">${t.tipInput}</span><span class="mb-tip-v">${fmtTok(st.input)}</span>`);
+        parts.push(`<span class="mb-tip-k">${t.tipReply}</span><span class="mb-tip-v">${fmtTok(st.output)}</span>`);
+      }
+      return `<span class="mb-tip-line mb-num">${parts.join('<span class="mb-tip-sep">·</span>')}</span>`;
+    }
+
+    if (key === 'ctx' && d.context) {
+      const c = d.context;
+      const usedPrefix = c.compactedPending ? '≈' : '';
+      if (c.max > 0) {
+        if (!c.reliable) {
+          return `<span class="mb-tip-line mb-num"><span class="mb-tip-v">${fmtTok(c.used)}</span><span class="mb-tip-k">/ ${fmtTok(c.max)}</span><span class="mb-tip-sep">·</span><span class="mb-tip-k">${t.tipOverLimit}</span></span>`;
+        }
+        const remTok = fmtTok(Math.max(0, c.max - c.used));
+        const remHtml = state.lang === 'zh'
+          ? `<span class="mb-tip-k">${t.tipRem}</span><span class="mb-tip-v">${remTok}</span>`
+          : `<span class="mb-tip-v">${remTok}</span><span class="mb-tip-k">${t.tipRem}</span>`;
+        return `<span class="mb-tip-line mb-num"><span class="mb-tip-v">${usedPrefix}${fmtTok(c.used)}</span><span class="mb-tip-k">/ ${fmtTok(c.max)}</span><span class="mb-tip-sep">·</span>${remHtml}</span>`;
+      }
+      return `<span class="mb-tip-line mb-num"><span class="mb-tip-k">${t.tipUsed}</span><span class="mb-tip-v">${usedPrefix}${fmtTok(c.used)}</span></span>`;
+    }
+
+    return '';
+  }
 
   function buildPopoverHtml(key) {
     const d = state.data;
@@ -2199,33 +2293,37 @@ function mountHud(ownerTs, bundleHash) {
 
   function refreshPopover() {
     const activeKey = state.pinnedKey || state.hoverKey;
+    const isDetail = Boolean(activeKey && (activeKey === 'quota' || state.pinnedKey === activeKey));
+    const popMode = isDetail ? 'detail' : 'tip';
     if (activeKey !== 'quota') state.relayOpen = false;
     for (const seg of allSegs()) {
       const isActive = seg.dataset.key === activeKey;
       seg.dataset.active = isActive ? 'true' : 'false';
-      seg.setAttribute('aria-expanded', isActive ? 'true' : 'false');
+      seg.setAttribute('aria-expanded', isActive && isDetail ? 'true' : 'false');
     }
     if (!activeKey) {
       void closePopover();
       return;
     }
-    const html = buildPopoverHtml(activeKey);
+    const html = isDetail ? buildPopoverHtml(activeKey) : buildTooltipHtml(activeKey);
     if (!html) {
       void closePopover();
       return;
     }
     const wasOpen = isPopOpen();
     const switchedKey = wasOpen && state.lastPopKey && state.lastPopKey !== activeKey;
+    popEl.dataset.mode = popMode;
+    popEl.setAttribute('role', isDetail ? 'dialog' : 'tooltip');
     popEl.dataset.pinned = state.pinnedKey === activeKey ? 'true' : 'false';
     popEl.dataset.switching = switchedKey ? 'true' : 'false';
 
     const activeElTag = shadow.activeElement?.dataset?.el;
-    const editingRelay = wasOpen && activeKey === 'quota' && (activeElTag === 'relayStart' || activeElTag === 'relayEnd');
+    const editingRelay = wasOpen && isDetail && activeKey === 'quota' && (activeElTag === 'relayStart' || activeElTag === 'relayEnd');
     if (!editingRelay && (html !== state.lastPopHtml || !wasOpen)) {
       popEl.innerHTML = html;
       state.lastPopHtml = html;
       state.lastPopKey = activeKey;
-      bindPopoverHandlers();
+      if (isDetail) bindPopoverHandlers();
     }
     openPopover();
     const targetSeg = resolveAnchor(activeKey);
@@ -2592,10 +2690,11 @@ function mountHud(ownerTs, bundleHash) {
     seg.onmouseleave = () => {
       clearTimeout(state.hoverTimer);
       clearTimeout(state.hideTimer);
+      const delay = seg.dataset.key === 'quota' ? 160 : 70;
       state.hideTimer = setTimeout(() => {
         state.hoverKey = null;
         if (!state.pinnedKey) refreshPopover();
-      }, 160);
+      }, delay);
     };
     seg.onclick = e => {
       e.stopPropagation();
