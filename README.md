@@ -8,10 +8,11 @@
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
 
-[![CI](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg)](https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-10b981.svg)](./LICENSE)
-[![Node.js 22.x (22.13.0+) or 24.x](https://img.shields.io/badge/Node.js-22.x%20%2822.13.0%2B%29%20%7C%2024.x-339933.svg)](https://nodejs.org/)
-[![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-0ea5e9.svg)](#architecture--privacy)
+<p align="center">
+  <a href="https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml"><img src="https://github.com/Hello-Pig/antigravity-hud/actions/workflows/ci.yml/badge.svg" width="90" height="20" alt="CI" /></a>
+</p>
+
+[MIT License](./LICENSE) · [Node.js 22.13+ / 24.x](https://nodejs.org/) · [0 Dependencies](#architecture--privacy)
 
 <br />
 
