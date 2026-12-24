@@ -106,8 +106,18 @@ test('main bar and cumulative popover use session cumulative cache hit rate with
   assert.ok(!code.includes('(${d.context?.cacheHitPct ?? 0}%)'), 'cumulative cached row should not show latest-only cacheHitPct');
 });
 
-test('defaults language from navigator.language when no saved preference exists', () => {
-  for (const token of ['navigator?.language', "sysLang.startsWith('zh') ? 'zh' : 'en'"]) {
+test('defaults to auto host language detection following Antigravity i18n with English fallback', () => {
+  for (const token of [
+    'normalizeHudLang',
+    'detectHostLang',
+    'syncHostLang',
+    'getUILanguage',
+    'document.documentElement?.lang',
+    'navigator?.language',
+    '/^zh(?:$|-)/',
+    "data-lang=\"auto\"",
+    'languagechange',
+  ]) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });

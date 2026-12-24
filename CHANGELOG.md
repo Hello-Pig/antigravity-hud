@@ -2,6 +2,12 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.2.2] - 2026-12-24
+
+### Added
+
+- **Live Antigravity display language sync (`Auto | 中文 | EN`)**: automatically follows Antigravity's own i18n locale (`chrome.i18n.getUILanguage()` → `<html lang>` → `navigator.language`), switching live when the host language changes. All Chinese variants (`zh`, `zh-CN`, `zh-TW`, `zh-HK`, `zh-Hans`, etc.) render in Chinese, while English and all other locales (e.g. `ja`, `ko`, `fr`, `de`) cleanly fall back to English. Upgraded the Quota popover language toggle to `Auto | 中文 | EN` (defaulting to `Auto` for new installs, while preserving manual overrides).
+
 ## [1.2.1] - 2026-12-21
 
 ### Added

@@ -64,6 +64,7 @@ function mountHud(ownerTs, bundleHash) {
       quotaTitle: '模型剩余额度',
       activePool: '当前',
       langLabel: '显示语言',
+      langAuto: '自动',
       copied: '已复制 ✓',
       inserted: '已填入 ✓',
       pinTip: '点击钉住浮层',
@@ -151,6 +152,7 @@ function mountHud(ownerTs, bundleHash) {
       quotaTitle: 'Remaining Model Quotas',
       activePool: 'Active',
       langLabel: 'Language',
+      langAuto: 'Auto',
       copied: 'Copied ✓',
       inserted: 'Inserted ✓',
       pinTip: 'Click to pin popover',
@@ -191,6 +193,40 @@ function mountHud(ownerTs, bundleHash) {
     },
   };
 
+  const normalizeHudLang = raw => {
+    const code = String(raw || '').trim().replace(/_/g, '-').toLowerCase();
+    if (!code) return null;
+    return /^zh(?:$|-)/.test(code) ? 'zh' : 'en';
+  };
+
+  const detectHostLang = () => {
+    let uiLang = '';
+    try {
+      uiLang = globalThis.chrome?.i18n?.getUILanguage?.() || '';
+    } catch {}
+    const candidates = [
+      uiLang,
+      document.documentElement?.lang || '',
+      navigator?.language || '',
+      navigator?.languages?.[0] || '',
+    ];
+    for (const c of candidates) {
+      const resolved = normalizeHudLang(c);
+      if (resolved) return resolved;
+    }
+    return 'en';
+  };
+
+  const readSavedLangPref = () => {
+    try {
+      const v = localStorage.getItem('antigravity_hud_lang') ?? localStorage.getItem('agy_mini_bar_lang');
+      if (v === 'auto' || v === 'en' || v === 'zh') return v;
+    } catch {}
+    return 'auto';
+  };
+
+  const initialLangPref = readSavedLangPref();
+
   const state = {
     owner: ownerTs,
     hash: bundleHash,
@@ -223,14 +259,18 @@ function mountHud(ownerTs, bundleHash) {
     lastPopKey: null,
     lastPopHtml: '',
     lastModelName: '',
-    lang: (() => {
-      try {
-        const v = localStorage.getItem('antigravity_hud_lang') ?? localStorage.getItem('agy_mini_bar_lang');
-        if (v === 'en' || v === 'zh') return v;
-      } catch {}
-      const sysLang = String(navigator?.language || navigator?.languages?.[0] || '').toLowerCase();
-      return sysLang.startsWith('zh') ? 'zh' : 'en';
-    })(),
+    langPref: initialLangPref,
+    lang: initialLangPref === 'auto' ? detectHostLang() : initialLangPref,
+  };
+
+  const syncHostLang = () => {
+    if (state.langPref !== 'auto') return false;
+    const next = detectHostLang();
+    if (next !== state.lang) {
+      state.lang = next;
+      return true;
+    }
+    return false;
   };
 
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
@@ -1732,8 +1772,9 @@ function mountHud(ownerTs, bundleHash) {
             ${verFootHtml}
           </span>
           <div class="mb-seg-ctrl" role="group" aria-label="Language">
-            <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="zh" data-active="${state.lang === 'zh' ? 'true' : 'false'}">中文</button>
-            <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="en" data-active="${state.lang === 'en' ? 'true' : 'false'}">EN</button>
+            <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="auto" data-active="${state.langPref === 'auto' ? 'true' : 'false'}">${t.langAuto}</button>
+            <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="zh" data-active="${state.langPref === 'zh' ? 'true' : 'false'}">中文</button>
+            <button type="button" class="mb-seg-opt" data-action="set-lang" data-lang="en" data-active="${state.langPref === 'en' ? 'true' : 'false'}">EN</button>
           </div>
         </div>
       `;
@@ -1778,10 +1819,13 @@ function mountHud(ownerTs, bundleHash) {
     for (const langOpt of popEl.querySelectorAll('[data-action="set-lang"]')) {
       langOpt.onclick = e => {
         e.stopPropagation();
-        const nextLang = langOpt.dataset.lang === 'en' ? 'en' : 'zh';
-        if (state.lang === nextLang) return;
+        const rawPref = langOpt.dataset.lang;
+        const nextPref = rawPref === 'en' || rawPref === 'zh' ? rawPref : 'auto';
+        const nextLang = nextPref === 'auto' ? detectHostLang() : nextPref;
+        if (state.langPref === nextPref && state.lang === nextLang) return;
+        state.langPref = nextPref;
         state.lang = nextLang;
-        try { localStorage.setItem('antigravity_hud_lang', state.lang); } catch {}
+        try { localStorage.setItem('antigravity_hud_lang', nextPref); } catch {}
         render();
       };
     }
@@ -2208,6 +2252,7 @@ function mountHud(ownerTs, bundleHash) {
     const slots = mountInlineSlots(box);
     state.ctxInlineMounted = slots.ctxInline;
     syncThemeAttr();
+    syncHostLang();
 
     state.lastModelName = readActiveModelName(box);
     const d = state.data;
@@ -2605,16 +2650,22 @@ function mountHud(ownerTs, bundleHash) {
     if (state.disposed || document.visibilityState !== 'visible') return;
     render();
   };
+  const onLangChange = () => {
+    if (!state.disposed && syncHostLang()) render();
+  };
   document.addEventListener('click', onOutsideClick);
   document.addEventListener('keydown', onEscape);
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('resize', onResize);
+  window.addEventListener('languagechange', onLangChange);
 
   const themeObserver = new MutationObserver(() => {
-    if (!state.disposed) syncThemeAttr();
+    if (state.disposed) return;
+    syncThemeAttr();
+    if (syncHostLang()) render();
   });
   for (const node of [document.documentElement, document.body]) {
-    if (node) themeObserver.observe(node, { attributes: true, attributeFilter: ['class', 'data-theme'] });
+    if (node) themeObserver.observe(node, { attributes: true, attributeFilter: ['class', 'data-theme', 'lang'] });
   }
   const colorSchemeMql = window.matchMedia?.('(prefers-color-scheme: dark)') || null;
   const onColorSchemeChange = () => { if (!state.disposed) syncThemeAttr(); };
@@ -2625,6 +2676,7 @@ function mountHud(ownerTs, bundleHash) {
     state.observerTimer = setTimeout(() => {
       state.observerTimer = null;
       if (state.disposed) return;
+      const langChanged = syncHostLang();
       const box = findComposerBox();
       if (!box) return;
       const boxW = box.getBoundingClientRect?.().width || 0;
@@ -2632,7 +2684,7 @@ function mountHud(ownerTs, bundleHash) {
       const hasFooter = Boolean(box.querySelector('.agy-composer-footer'));
       const missingInline = (state.ctxInlineMounted && !ctxHost.isConnected)
         || (!state.ctxInlineMounted && expectInline && hasFooter);
-      if (!host.isConnected || missingInline || readActiveModelName(box) !== state.lastModelName) {
+      if (langChanged || !host.isConnected || missingInline || readActiveModelName(box) !== state.lastModelName) {
         render();
       }
     }, 150);
@@ -2698,6 +2750,7 @@ function mountHud(ownerTs, bundleHash) {
       document.removeEventListener('keydown', onEscape);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('languagechange', onLangChange);
       host.remove();
       ctxHost.remove();
       if (globalThis.__antigravityHud?.owner === ownerTs) {

@@ -86,9 +86,12 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
           quota: baseQuota,
         });
 
-        // 0. Verify navigator.language auto-detection for English + singular "1 turn"
+        // 0. Verify host i18n priority: chrome.i18n.getUILanguage() > <html lang> > navigator.language,
+        // non-zh locales (e.g. ja-JP) fall back to English, and live host changes update in Auto mode.
         localStorage.clear();
-        Object.defineProperty(navigator, 'language', { value: 'en-US', configurable: true });
+        Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true });
+        let mockUiLocale = 'ja-JP';
+        globalThis.chrome = { i18n: { getUILanguage: () => mockUiLocale } };
         out.mountedEn = ${bundleEn.code};
         globalThis.__antigravityHud.apply(firstTurnPayload(Date.now()), location.pathname, 1);
         const hostEn = document.getElementById('antigravity-hud-host');
@@ -98,6 +101,20 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         out.enCacheLbl = hostEn.shadowRoot.querySelector('[data-el="cacheLbl"]')?.textContent;
         hostEn.shadowRoot.querySelector('.mb-seg[data-key="speed"]').click();
         out.enFirstTurnPopText = hostEn.shadowRoot.querySelector('[data-el="pop"]').textContent.replace(/\\s+/g, ' ').trim();
+
+        // Live switch of Antigravity host locale from ja-JP -> zh-TW triggers automatic Chinese switch in Auto mode
+        mockUiLocale = 'zh-TW';
+        document.documentElement.lang = 'zh-TW';
+        await new Promise(r => setTimeout(r, 30));
+        out.autoSwitchedToZhText = hostEn.shadowRoot.querySelector('[data-el="speedVal"]')?.textContent;
+
+        // Switching back to en via chrome.i18n + html lang returns to English automatically
+        mockUiLocale = 'en';
+        document.documentElement.lang = 'en';
+        await new Promise(r => setTimeout(r, 30));
+        out.autoSwitchedToEnText = hostEn.shadowRoot.querySelector('[data-el="speedVal"]')?.textContent;
+        delete globalThis.chrome;
+        document.documentElement.removeAttribute('lang');
         globalThis.__antigravityHud.dispose();
 
         // 1. Verify navigator.language auto-detection for Chinese
@@ -428,6 +445,8 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.equal(res.enSingularTurns, '1 turn');
     assert.equal(res.enCacheLbl, 'Cache ');
     assert.ok(res.enFirstTurnPopText.includes('first reply completes'));
+    assert.equal(res.autoSwitchedToZhText, '生成中…');
+    assert.equal(res.autoSwitchedToEnText, 'Thinking…');
 
     assert.equal(res.mountedZh, true);
     assert.equal(res.hasHosts, true);
