@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import { createMetricsReader, resolveConversationDirs } from './metrics_reader.mjs';
-import { createQuotaClient } from './quota_client.mjs';
+import { QUOTA_VIEW_MIN_AGE_MS, createQuotaClient } from './quota_client.mjs';
 import { getPortFilePath, startBarInjector } from './bar_injector.mjs';
 import { createAutoRelaunchController } from './auto_relaunch.mjs';
 import { createAutoWarmupController } from './auto_warmup.mjs';
@@ -48,10 +48,15 @@ const autoUpdaterCtrl = createAutoUpdaterController({
   },
 });
 const lastStepSigByConv = new Map();
+const MAX_QUOTA_ACK_IDS = 16;
+let pendingQuotaMaxAgeMs = null;
+let pendingQuotaForce = false;
+const quotaRefreshAckIds = [];
 
 async function buildPayload(convId) {
   const metrics = convId ? readConversation(convId) : null;
-  let forceQuota = false;
+  let forceQuota = pendingQuotaForce;
+  pendingQuotaForce = false;
   if (convId && metrics) {
     const sig = `${metrics.stepsCount}:${metrics.lastStepEpochMs}`;
     if (lastStepSigByConv.get(convId) !== sig) {
@@ -66,7 +71,12 @@ async function buildPayload(convId) {
       lastStepSigByConv.set(convId, sig);
     }
   }
-  const quota = await fetchQuota({ force: forceQuota });
+  const maxAgeMs = pendingQuotaMaxAgeMs;
+  pendingQuotaMaxAgeMs = null;
+  const rawQuota = await fetchQuota({ force: forceQuota, maxAgeMs });
+  const quota = quotaRefreshAckIds.length > 0
+    ? { ...rawQuota, refreshAckId: quotaRefreshAckIds[quotaRefreshAckIds.length - 1], refreshAckIds: [...quotaRefreshAckIds] }
+    : rawQuota;
   await autoWarmupCtrl.onQuotaSnapshot(quota);
   const autoWarmup = autoWarmupCtrl.getPublicState();
   const update = autoUpdaterCtrl.getPublicState();
@@ -98,6 +108,16 @@ injector = startBarInjector(buildPayload, {
   productRoots,
   onWarmupConfig: (patch, patchId) => autoWarmupCtrl.applyConfigPatch(patch, patchId),
   onUpdateAction: (action, actionId) => autoUpdaterCtrl.handleAction(action, actionId),
+  onQuotaRefresh: (refreshId, { force = false } = {}) => {
+    if (refreshId) {
+      const idx = quotaRefreshAckIds.indexOf(refreshId);
+      if (idx >= 0) quotaRefreshAckIds.splice(idx, 1);
+      quotaRefreshAckIds.push(refreshId);
+      while (quotaRefreshAckIds.length > MAX_QUOTA_ACK_IDS) quotaRefreshAckIds.shift();
+    }
+    if (force) pendingQuotaForce = true;
+    else pendingQuotaMaxAgeMs = QUOTA_VIEW_MIN_AGE_MS;
+  },
   onSuperseded: () => void shutdown(),
 });
 autoUpdaterCtrl.start();

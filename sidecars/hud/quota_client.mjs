@@ -1,5 +1,22 @@
 const QUOTA_TTL_MS = 300_000;
 const FORCE_MIN_GAP_MS = 10_000;
+export const QUOTA_VIEW_MIN_AGE_MS = 180_000;
+
+export function hasElapsedResetSinceFetch(quota, nowMs = Date.now()) {
+  const groups = quota?.groups;
+  if (!Array.isArray(groups) || !groups.length) return false;
+  const fetchedAt = Number(quota?.fetchedAtMs) || 0;
+  for (const g of groups) {
+    for (const b of g?.buckets || []) {
+      if (!b?.resetTime) continue;
+      const resetMs = new Date(b.resetTime).getTime();
+      if (Number.isFinite(resetMs) && resetMs <= nowMs && (!fetchedAt || fetchedAt < resetMs)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 function formatGroupTitle(raw) {
   const s = String(raw || '').trim();
@@ -60,7 +77,7 @@ export function createQuotaClient(
   env = process.env,
   { ttlMs = QUOTA_TTL_MS, forceMinGapMs = FORCE_MIN_GAP_MS, now = () => Date.now(), onStatusChange = null } = {},
 ) {
-  let cached = { groups: [] };
+  let cached = { groups: [], fetchedAtMs: 0 };
   let lastFetchMs = -Infinity;
   let lastAttemptMs = -Infinity;
   let inflight = null;
@@ -99,8 +116,9 @@ export function createQuotaClient(
       const data = await res.json();
       const rawGroups = data?.response?.groups ?? data?.groups;
       if (Array.isArray(rawGroups)) {
-        cached = { groups: normalizeQuotaGroups(rawGroups) };
-        lastFetchMs = now();
+        const fetchedAtMs = now();
+        cached = { groups: normalizeQuotaGroups(rawGroups), fetchedAtMs };
+        lastFetchMs = fetchedAtMs;
         reportStatus('ok', `${cached.groups.length} group(s)`);
       } else {
         reportStatus('invalid-payload', 'missing groups array');
@@ -125,7 +143,7 @@ export function createQuotaClient(
     }
   }
 
-  return async function fetchQuota({ force = false } = {}) {
+  return async function fetchQuota({ force = false, maxAgeMs = null } = {}) {
     const ts = now();
     if (inflight) {
       if (!force || inflightForce) return inflight;
@@ -143,10 +161,14 @@ export function createQuotaClient(
     if (pendingForce && ts - lastAttemptMs >= forceMinGapMs) {
       return runLoad(true);
     }
-    if (cached.groups.length > 0 && ts - lastFetchMs < ttlMs) {
+    const effectiveTtl = Number.isFinite(maxAgeMs) && maxAgeMs > 0
+      ? Math.min(ttlMs, maxAgeMs)
+      : ttlMs;
+    const resetElapsed = hasElapsedResetSinceFetch(cached, ts);
+    if (!resetElapsed && cached.groups.length > 0 && ts - lastFetchMs < effectiveTtl) {
       return cached;
     }
-    if (cached.groups.length === 0 && ts - lastAttemptMs < forceMinGapMs) {
+    if (ts - lastAttemptMs < forceMinGapMs) {
       return cached;
     }
     return runLoad(false);

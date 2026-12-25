@@ -2,6 +2,16 @@
 
 All notable changes to **Antigravity HUD** will be documented in this file.
 
+## [1.2.4] - 2026-12-25
+
+### Added
+
+- **On-demand Quota refresh & manual refresh button**: hovering/opening the Quota popover now automatically triggers a live quota query whenever the cached snapshot is `>= 3 min` old, and both on-demand view refreshes and regular idle polls automatically bypass cooldown/TTL once when any bucket's `resetTime` has elapsed since `fetchedAtMs` (loop-free with a 10s minimum gap floor). Also added a subtle `Just now / Xm ago ↻` manual refresh button in the Quota popover title with spin feedback, multi-window `refreshAckIds` tracking, and an 8s spin-stop safety timeout.
+
+### Fixed
+
+- **`/compact` duplicate insertion on live Lexical command pills**: updated leading-token inspection (`extractDecoratorLabel` / `isCompactDecorator`) to accurately detect Antigravity's native `[data-lexical-decorator="true"]` `/compact` pill (which renders with a stripped leading slash `"compact"` alongside an icon node such as `[data-symbol-name]` or lowercase `<svg>` in the SVG namespace) while avoiding false positives on file mentions like `compact.md`, and prioritized `[contenteditable="true"][data-lexical-editor="true"]` in composer lookup.
+
 ## [1.2.3] - 2026-12-24
 
 ### Improved

@@ -64,6 +64,7 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
       const out = {};
       try {
         const baseQuota = {
+          fetchedAtMs: Date.now(),
           groups: [{
             title: 'Claude & GPT',
             shortTitle: 'Claude',
@@ -267,11 +268,17 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         compactBtn.click();
         out.editorAfterCompactDedupe = editorEl.textContent.trim();
 
-        // 4d. Existing Lexical /compact decorator pill at start is also recognized without duplicating
+        // 4d. Existing Lexical /compact decorator pill with Material symbol icon & SVG <title> (lowercase SVG namespace)
         await new Promise(r => setTimeout(r, 320));
-        editorEl.innerHTML = '<p><span data-lexical-decorator="true">/compact</span> <span>continue task</span></p>';
+        editorEl.innerHTML = '<p><img data-lexical-decorator-boundary="true"><span data-lexical-decorator="true"><span data-beautiful-mention="@contextScopeItemMention"><svg><title>icon</title></svg><span data-symbol-name="code">code</span><span>compact</span></span></span><img data-lexical-decorator-boundary="true"> <span>continue task</span></p>';
         compactBtn.click();
         out.editorAfterCompactDecoratorDedupe = editorEl.textContent.replace(/\\s+/g, ' ').trim();
+
+        // 4e. Negative case: file pill "compact.md" at start is NOT /compact and must still prepend /compact
+        await new Promise(r => setTimeout(r, 320));
+        editorEl.innerHTML = '<p><span data-lexical-decorator="true"><span data-beautiful-mention="@contextScopeItemMention"><span data-symbol-name="description">description</span><span>compact.md</span></span></span> <span>check</span></p>';
+        compactBtn.click();
+        out.editorAfterNonCompactFilePill = editorEl.textContent.replace(/\\s+/g, ' ').trim();
 
         // 5. Quota Auto Relay UI: toggle open, enable, change pool & window, emit unique warmupPatch id, ignore stale ackId, clear on matching ackId
         host.shadowRoot.querySelector('.mb-seg[data-key="quota"]').click();
@@ -425,6 +432,46 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
         }, location.pathname, 2);
         out.verBtnUpToDate = pop.querySelector('[data-action="check-update"]')?.textContent;
 
+        // 5d. On-demand quota refresh: fresh (<3m) skips emit; stale (>=3m) emits quotaRefresh and clears on ack;
+        // manual refresh button (x分前 ↻) emits force=true and spins until ack
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          quota: { ...baseQuota, fetchedAtMs: Date.now() - 60_000 },
+        }, location.pathname, 2);
+        host.shadowRoot.querySelector('.mb-seg[data-key="quota"]').click();
+        out.quotaRefreshWhenFresh = globalThis.__antigravityHud.readState(2).quotaRefresh;
+
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          quota: { ...baseQuota, fetchedAtMs: Date.now() - 200_000 },
+        }, location.pathname, 2);
+        host.shadowRoot.querySelector('.mb-seg[data-key="quota"]').dispatchEvent(new MouseEvent('mouseenter'));
+        await new Promise(r => setTimeout(r, 120));
+        out.quotaRefreshWhenStale = globalThis.__antigravityHud.readState(2).quotaRefresh;
+        out.quotaAgeBtnText = pop.querySelector('[data-action="refresh-quota"]')?.textContent?.trim();
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          quota: { ...baseQuota, fetchedAtMs: Date.now(), refreshAckId: out.quotaRefreshWhenStale?.id || '' },
+        }, location.pathname, 2);
+        out.quotaRefreshAfterAck = globalThis.__antigravityHud.readState(2).quotaRefresh;
+
+        // Manual click on "刚刚 ↻" emits force: true and clears cleanly via refreshAckIds even when another window's id is latest
+        const manualBeforeMs = Date.now() - 10_000;
+        pop.querySelector('[data-action="refresh-quota"]')?.click();
+        out.quotaManualRefresh = globalThis.__antigravityHud.readState(2).quotaRefresh;
+        out.quotaRefreshSpinAttr = pop.querySelector('.mb-qref-ico')?.dataset?.spin;
+        globalThis.__antigravityHud.apply({
+          ...baseMetrics,
+          quota: {
+            ...baseQuota,
+            fetchedAtMs: manualBeforeMs,
+            refreshAckId: 'other-window-id',
+            refreshAckIds: [out.quotaManualRefresh?.id || '', 'other-window-id'],
+          },
+        }, location.pathname, 2);
+        out.quotaManualRefreshAfterAck = globalThis.__antigravityHud.readState(2).quotaRefresh;
+        out.quotaRefreshSpinAfterAck = pop.querySelector('.mb-qref-ico')?.dataset?.spin;
+
         // 6. Dispose cleans everything
         globalThis.__antigravityHud.dispose();
         out.afterDispose = {
@@ -528,7 +575,8 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.equal(res.editorAfterCompactEmpty, '[/compact](slashCommand;compact)');
     assert.equal(res.editorAfterCompactPrepend, '[/compact](slashCommand;compact) continue task');
     assert.equal(res.editorAfterCompactDedupe, '[/compact](slashCommand;compact) continue task');
-    assert.equal(res.editorAfterCompactDecoratorDedupe, '/compact continue task');
+    assert.equal(res.editorAfterCompactDecoratorDedupe, 'iconcodecompact continue task');
+    assert.equal(res.editorAfterNonCompactFilePill, '[/compact](slashCommand;compact) descriptioncompact.md check');
 
     assert.equal(typeof res.warmupPatch.id, 'string');
     assert.ok(res.warmupPatch.id.length > 0);
@@ -557,6 +605,16 @@ test('real-DOM smoke test: language auto-detect, theme matching, first-turn time
     assert.deepEqual(res.checkAction?.action, { type: 'check-now' });
     assert.equal(res.verBtnChecking, '检查中…');
     assert.equal(res.verBtnUpToDate, '已是最新 ✓');
+
+    assert.equal(res.quotaRefreshWhenFresh, null);
+    assert.equal(typeof res.quotaRefreshWhenStale?.id, 'string');
+    assert.equal(res.quotaRefreshWhenStale?.force, false);
+    assert.ok(res.quotaAgeBtnText.includes('3分前') && res.quotaAgeBtnText.includes('↻'));
+    assert.equal(res.quotaRefreshAfterAck, null);
+    assert.equal(res.quotaManualRefresh?.force, true);
+    assert.equal(res.quotaRefreshSpinAttr, 'true');
+    assert.equal(res.quotaManualRefreshAfterAck, null);
+    assert.equal(res.quotaRefreshSpinAfterAck, 'false');
 
     assert.deepEqual(res.afterDispose, { hasHost: false, hasCtx: false, hasGlobal: false });
   } finally {

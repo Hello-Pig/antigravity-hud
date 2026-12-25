@@ -62,6 +62,10 @@ function mountHud(ownerTs, bundleHash) {
       compactLabel: '/compact',
       compactTitle: '在输入框开头插入 /compact 指令（无法填入时复制到剪贴板）',
       quotaTitle: '模型剩余额度',
+      quotaJustNow: '刚刚',
+      quotaMinAgo: '{m}分前',
+      quotaHourAgo: '{h}时前',
+      quotaRefreshTip: '点击刷新最新余额',
       activePool: '当前',
       langLabel: '显示语言',
       langAuto: '自动',
@@ -159,6 +163,10 @@ function mountHud(ownerTs, bundleHash) {
       compactLabel: '/compact',
       compactTitle: 'Insert /compact at the start of the composer (copies to clipboard on fallback)',
       quotaTitle: 'Remaining Model Quotas',
+      quotaJustNow: 'Just now',
+      quotaMinAgo: '{m}m ago',
+      quotaHourAgo: '{h}h ago',
+      quotaRefreshTip: 'Click to refresh quota',
       activePool: 'Active',
       langLabel: 'Language',
       langAuto: 'Auto',
@@ -274,6 +282,11 @@ function mountHud(ownerTs, bundleHash) {
     updateCopiedUntil: 0,
     updateCopyTimer: null,
     updateCheckTimer: null,
+    quotaRefreshSeq: 0,
+    pendingQuotaRefresh: null,
+    lastQuotaRefreshEmitMs: 0,
+    quotaRefreshing: false,
+    quotaRefreshTimer: null,
     lastPopKey: null,
     lastPopHtml: '',
     lastModelName: '',
@@ -975,6 +988,33 @@ function mountHud(ownerTs, bundleHash) {
       .mb-pin-idle:hover {
         opacity: 0.95;
         background: color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
+      }
+      .mb-qref-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 10px;
+        font-weight: 400;
+        padding: 1.5px 5px;
+        border-radius: 999px;
+        opacity: 0.48;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: opacity 0.14s ease, background-color 0.14s ease;
+      }
+      .mb-qref-btn:hover:not(:disabled) {
+        opacity: 0.95;
+        background: color-mix(in srgb, var(--foreground, #71717a) 10%, transparent);
+      }
+      .mb-qref-btn:disabled { cursor: default; opacity: 0.72; }
+      .mb-qref-ico { display: inline-block; line-height: 1; }
+      @keyframes mbSpin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: no-preference) {
+        .mb-qref-ico[data-spin="true"] { animation: mbSpin 0.8s linear infinite; }
       }
       .mb-row {
         display: flex;
@@ -1844,8 +1884,19 @@ function mountHud(ownerTs, bundleHash) {
           ? `<span class="mb-ver-static mb-num">v${esc(upd.currentVersion)}</span>`
           : `<button type="button" class="mb-ver-btn mb-num" data-action="check-update" data-state="${verState}" title="${esc(t.updCheckTip)}" ${upd.checking ? 'disabled' : ''}>${esc(verTxt)}</button>`;
       }
+      const fetchedAtMs = Number(d.quota?.fetchedAtMs) || 0;
+      let qRefHtml = '';
+      if (fetchedAtMs > 0) {
+        const ageSec = Math.max(0, Math.floor((Date.now() - fetchedAtMs) / 1000));
+        const ageTxt = ageSec < 60
+          ? t.quotaJustNow
+          : (ageSec < 3600
+            ? t.quotaMinAgo.replace('{m}', String(Math.floor(ageSec / 60)))
+            : t.quotaHourAgo.replace('{h}', String(Math.floor(ageSec / 3600))));
+        qRefHtml = `<button type="button" class="mb-qref-btn mb-num" data-action="refresh-quota" title="${esc(t.quotaRefreshTip)}" aria-label="${esc(t.quotaRefreshTip)}" ${state.quotaRefreshing ? 'disabled' : ''}><span>${esc(ageTxt)}</span><span class="mb-qref-ico" data-spin="${state.quotaRefreshing ? 'true' : 'false'}">↻</span></button>`;
+      }
       return `
-        <div class="mb-pop-title"><span>${t.quotaTitle}</span>${pinHtml ? `<span class="mb-pop-title-r">${pinHtml}</span>` : ''}</div>
+        <div class="mb-pop-title"><span>${t.quotaTitle}</span><span class="mb-pop-title-r">${qRefHtml}${pinHtml}</span></div>
         ${poolsHtml}
         <div class="mb-relay-box">
           <div class="mb-relay-head">
@@ -1921,6 +1972,14 @@ function mountHud(ownerTs, bundleHash) {
         state.lang = nextLang;
         try { localStorage.setItem('antigravity_hud_lang', nextPref); } catch {}
         render();
+      };
+    }
+    const refreshQuotaBtn = popEl.querySelector('[data-action="refresh-quota"]');
+    if (refreshQuotaBtn) {
+      refreshQuotaBtn.onclick = e => {
+        e.stopPropagation();
+        state.pinnedKey = 'quota';
+        requestQuotaRefresh({ force: true });
       };
     }
     const relayToggle = popEl.querySelector('[data-action="toggle-relay"]');
@@ -2291,10 +2350,58 @@ function mountHud(ownerTs, bundleHash) {
     }
   };
 
+  const QUOTA_VIEW_REFRESH_MS = 180_000;
+  const hasElapsedQuotaReset = (quota, nowMs) => {
+    const groups = quota?.groups;
+    if (!Array.isArray(groups) || !groups.length) return false;
+    const fetchedAt = Number(quota?.fetchedAtMs) || 0;
+    for (const g of groups) {
+      for (const b of g?.buckets || []) {
+        if (!b?.resetTime) continue;
+        const resetMs = new Date(b.resetTime).getTime();
+        if (Number.isFinite(resetMs) && resetMs <= nowMs && (!fetchedAt || fetchedAt < resetMs)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const requestQuotaRefresh = ({ force = false } = {}) => {
+    const nowMs = Date.now();
+    if (!force && nowMs - state.lastQuotaRefreshEmitMs < 10_000) return false;
+    if (force && state.quotaRefreshing && nowMs - state.lastQuotaRefreshEmitMs < 5_000) return false;
+    const fetchedAt = Number(state.data?.quota?.fetchedAtMs) || 0;
+    if (!force && fetchedAt > 0 && (nowMs - fetchedAt) < QUOTA_VIEW_REFRESH_MS && !hasElapsedQuotaReset(state.data?.quota, nowMs)) {
+      return false;
+    }
+    state.quotaRefreshSeq += 1;
+    state.lastQuotaRefreshEmitMs = nowMs;
+    if (force) {
+      state.quotaRefreshing = true;
+      clearTimeout(state.quotaRefreshTimer);
+      state.quotaRefreshTimer = setTimeout(() => {
+        state.quotaRefreshTimer = null;
+        if (!state.disposed && state.quotaRefreshing) {
+          state.quotaRefreshing = false;
+          state.pendingQuotaRefresh = null;
+          refreshPopover();
+        }
+      }, 8_000);
+    }
+    state.pendingQuotaRefresh = {
+      id: `${nowMs}-${state.quotaRefreshSeq}-${Math.random().toString(36).slice(2, 6)}`,
+      atMs: nowMs,
+      force: Boolean(force),
+    };
+    if (force) refreshPopover();
+    return true;
+  };
+
   function refreshPopover() {
     const activeKey = state.pinnedKey || state.hoverKey;
     const isDetail = Boolean(activeKey && (activeKey === 'quota' || state.pinnedKey === activeKey));
     const popMode = isDetail ? 'detail' : 'tip';
+    if (activeKey === 'quota') requestQuotaRefresh({ force: false });
     if (activeKey !== 'quota') state.relayOpen = false;
     for (const seg of allSegs()) {
       const isActive = seg.dataset.key === activeKey;
@@ -2511,16 +2618,58 @@ function mountHud(ownerTs, bundleHash) {
 
   const normalizeEditorText = str => String(str || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
 
-  const findComposerEditor = box => box?.querySelector?.('[contenteditable="true"][role="textbox"]')
+  const findComposerEditor = box => box?.querySelector?.('[contenteditable="true"][data-lexical-editor="true"]')
+    || box?.querySelector?.('[contenteditable="true"][role="textbox"]')
     || box?.querySelector?.('[contenteditable="true"]')
     || box?.querySelector?.('textarea');
 
   const isEditorEmpty = editor => {
     if (!editor) return false;
     if (editor.tagName === 'TEXTAREA') return !normalizeEditorText(editor.value).trim();
-    if (editor.querySelector?.('[data-lexical-decorator="true"]')) return false;
+    if (editor.querySelector?.('[data-lexical-decorator="true"], [data-beautiful-mention]')) return false;
     const raw = normalizeEditorText(editor.innerText ?? editor.textContent ?? '').trim();
     return raw.length === 0;
+  };
+
+  const extractDecoratorLabel = el => {
+    if (!el || typeof document.createTreeWalker !== 'function' || typeof NodeFilter === 'undefined') {
+      return normalizeEditorText(el?.innerText ?? el?.textContent ?? '').trim();
+    }
+    const parts = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        let cur = node.parentElement;
+        while (cur && cur !== el) {
+          if (
+            cur.namespaceURI === 'http://www.w3.org/2000/svg'
+            || String(cur.tagName || '').toLowerCase() === 'svg'
+            || cur.getAttribute?.('aria-hidden') === 'true'
+            || cur.hasAttribute?.('data-symbol-name')
+            || /\b(material-symbols|material-icons|lucide)\b/i.test(String(cur.className || ''))
+          ) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          cur = cur.parentElement;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const txt = normalizeEditorText(n.nodeValue).trim();
+      if (txt) parts.push(txt);
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  };
+
+  const isCompactDecorator = el => {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return false;
+    const mentionEl = el.hasAttribute?.('data-beautiful-mention')
+      ? el
+      : el.querySelector?.('[data-beautiful-mention]');
+    const mentionVal = normalizeEditorText(mentionEl?.getAttribute?.('data-beautiful-mention') || '').trim().toLowerCase();
+    if (mentionVal === '/compact') return true;
+    const label = extractDecoratorLabel(el).toLowerCase();
+    return label === '/compact' || label === 'compact';
   };
 
   const hasLeadingCompact = editor => {
@@ -2537,11 +2686,11 @@ function mountHud(ownerTs, bundleHash) {
       {
         acceptNode(node) {
           if (node.nodeType === Node.ELEMENT_NODE) {
-            return node.getAttribute?.('data-lexical-decorator') === 'true'
+            return (node.getAttribute?.('data-lexical-decorator') === 'true' || node.hasAttribute?.('data-beautiful-mention'))
               ? NodeFilter.FILTER_ACCEPT
               : NodeFilter.FILTER_SKIP;
           }
-          if (node.parentElement?.closest?.('[data-lexical-decorator="true"]')) {
+          if (node.parentElement?.closest?.('[data-lexical-decorator="true"], [data-beautiful-mention]')) {
             return NodeFilter.FILTER_REJECT;
           }
           return normalizeEditorText(node.nodeValue).trim().length > 0
@@ -2551,9 +2700,8 @@ function mountHud(ownerTs, bundleHash) {
       },
     );
     const first = walker.nextNode();
-    if (first?.nodeType === Node.ELEMENT_NODE && first.getAttribute?.('data-lexical-decorator') === 'true') {
-      const label = normalizeEditorText(first.innerText ?? first.textContent ?? '').trim();
-      if (label === '/compact') return true;
+    if (first?.nodeType === Node.ELEMENT_NODE && isCompactDecorator(first)) {
+      return true;
     }
     return false;
   };
@@ -2805,6 +2953,7 @@ function mountHud(ownerTs, bundleHash) {
         model: readActiveModelName(box),
         warmupPatch: state.pendingWarmupPatch,
         updateAction: state.pendingUpdateAction,
+        quotaRefresh: state.pendingQuotaRefresh,
       };
     },
     apply(payload, path, expectedOwner) {
@@ -2829,6 +2978,18 @@ function mountHud(ownerTs, bundleHash) {
           state.updateOptimistic = null;
         }
       }
+      if (state.pendingQuotaRefresh) {
+        const q = payload?.quota;
+        const acked = q?.refreshAckId === state.pendingQuotaRefresh.id
+          || (Array.isArray(q?.refreshAckIds) && q.refreshAckIds.includes(state.pendingQuotaRefresh.id))
+          || (Number(q?.fetchedAtMs) || 0) >= state.pendingQuotaRefresh.atMs;
+        if (acked) {
+          clearTimeout(state.quotaRefreshTimer);
+          state.quotaRefreshTimer = null;
+          state.pendingQuotaRefresh = null;
+          state.quotaRefreshing = false;
+        }
+      }
       return render();
     },
     dispose() {
@@ -2841,6 +3002,7 @@ function mountHud(ownerTs, bundleHash) {
       clearTimeout(state.observerTimer);
       clearTimeout(state.updateCopyTimer);
       clearTimeout(state.updateCheckTimer);
+      clearTimeout(state.quotaRefreshTimer);
       stopGaugeLoop();
       observer.disconnect();
       themeObserver.disconnect();

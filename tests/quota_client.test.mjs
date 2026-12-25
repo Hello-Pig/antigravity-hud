@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createQuotaClient, normalizeQuotaGroups } from '../sidecars/hud/quota_client.mjs';
+import { QUOTA_VIEW_MIN_AGE_MS, createQuotaClient, hasElapsedResetSinceFetch, normalizeQuotaGroups } from '../sidecars/hud/quota_client.mjs';
 
 const group = (displayName, buckets) => ({ displayName, description: '', buckets });
 
@@ -173,6 +173,102 @@ test('onStatusChange reports failures and recovery without spamming duplicate st
     fakeNow += 15_000;
     await client();
     assert.deepEqual(events, ['http-500', 'invalid-payload', 'network-error', 'ok']);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('maxAgeMs triggers on-demand refresh after 3 minutes while skipping within 3 minutes', async () => {
+  const origFetch = globalThis.fetch;
+  let calls = 0;
+  let fakeNow = 200_000;
+  const values = [0.85, 0.65, 0.5];
+  globalThis.fetch = async () => {
+    const v = values[Math.min(calls, values.length - 1)];
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({ groups: [group('Gemini Models', [{ window: '5h', remainingFraction: v }])] }),
+    };
+  };
+  try {
+    const fetchQuota = createQuotaClient(
+      { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1', ANTIGRAVITY_CSRF_TOKEN: 't' },
+      { now: () => fakeNow },
+    );
+
+    const r0 = await fetchQuota();
+    assert.equal(calls, 1);
+    assert.equal(r0.fetchedAtMs, fakeNow);
+    assert.equal(r0.groups[0].buckets[0].pctLeft, 85);
+
+    // 2 minutes later (< 3 min): on-demand view check does NOT hit LS
+    fakeNow += 120_000;
+    const r1 = await fetchQuota({ maxAgeMs: QUOTA_VIEW_MIN_AGE_MS });
+    assert.equal(calls, 1);
+    assert.equal(r1.groups[0].buckets[0].pctLeft, 85);
+
+    // 1 minute later (total 3 min >= 180s): on-demand view check refreshes immediately
+    fakeNow += 60_000;
+    const r2 = await fetchQuota({ maxAgeMs: QUOTA_VIEW_MIN_AGE_MS });
+    assert.equal(calls, 2);
+    assert.equal(r2.fetchedAtMs, fakeNow);
+    assert.equal(r2.groups[0].buckets[0].pctLeft, 65);
+
+    // Immediately hovering again (5s later < 3 min): stays cached
+    fakeNow += 5_000;
+    await fetchQuota({ maxAgeMs: QUOTA_VIEW_MIN_AGE_MS });
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('elapsed resetTime bypasses 3-minute cooldown once without infinite refresh loops', async () => {
+  const origFetch = globalThis.fetch;
+  let calls = 0;
+  let fakeNow = 500_000;
+  const resetIso = new Date(fakeNow + 90_000).toISOString(); // resets in 1.5 min
+  let serverResetDone = false;
+  globalThis.fetch = async () => {
+    calls += 1;
+    return {
+      ok: true,
+      json: async () => ({
+        groups: [group('Gemini Models', [{
+          window: '5h',
+          remainingFraction: serverResetDone ? 1.0 : 0.6,
+          resetTime: serverResetDone ? null : resetIso,
+        }])],
+      }),
+    };
+  };
+  try {
+    const fetchQuota = createQuotaClient(
+      { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1', ANTIGRAVITY_CSRF_TOKEN: 't' },
+      { now: () => fakeNow },
+    );
+
+    const r0 = await fetchQuota();
+    assert.equal(calls, 1);
+    assert.equal(hasElapsedResetSinceFetch(r0, fakeNow + 60_000), false);
+
+    // 2 minutes later (< 3 min and < 5 min idle TTL), resetTime (1.5 min) has passed -> regular idle poll also refreshes once
+    fakeNow += 120_000;
+    assert.equal(hasElapsedResetSinceFetch(r0, fakeNow), true);
+    const r1 = await fetchQuota();
+    assert.equal(calls, 2);
+    // Even if LS still returned the old resetTime, fetchedAtMs >= resetMs prevents loop on subsequent polls/hovers
+    assert.equal(hasElapsedResetSinceFetch(r1, fakeNow + 20_000), false);
+    fakeNow += 20_000;
+    await fetchQuota({ maxAgeMs: QUOTA_VIEW_MIN_AGE_MS });
+    assert.equal(calls, 2);
+
+    // Explicit force=true after 10s safety floor still fetches fresh post-reset 100%
+    serverResetDone = true;
+    const r2 = await fetchQuota({ force: true });
+    assert.equal(calls, 3);
+    assert.equal(r2.groups[0].buckets[0].pctLeft, 100);
   } finally {
     globalThis.fetch = origFetch;
   }

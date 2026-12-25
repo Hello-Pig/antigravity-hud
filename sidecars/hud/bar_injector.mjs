@@ -119,6 +119,7 @@ export function startBarInjector(getPayload, options = {}) {
       lastModel: '',
       lastWarmupId: '',
       lastUpdateActionId: '',
+      lastQuotaRefreshId: '',
       origin: new URL(target.url).origin,
       ready: false,
       hasBox: false,
@@ -142,6 +143,7 @@ export function startBarInjector(getPayload, options = {}) {
             entry.lastJson = '';
             entry.lastWarmupId = '';
             entry.lastUpdateActionId = '';
+            entry.lastQuotaRefreshId = '';
           }
         } else if (
           msg.method === 'Runtime.executionContextsCleared' ||
@@ -249,6 +251,7 @@ export function startBarInjector(getPayload, options = {}) {
             entry.lastJson = '';
             entry.lastWarmupId = '';
             entry.lastUpdateActionId = '';
+            entry.lastQuotaRefreshId = '';
             pageState = await run(`globalThis.__antigravityHud?.readState(${owner})??null`);
           }
           entry.ready = true;
@@ -267,6 +270,14 @@ export function startBarInjector(getPayload, options = {}) {
             entry.lastUpdateActionId = ua.id;
             try {
               options.onUpdateAction?.(ua.action, ua.id);
+            } catch {}
+            for (const other of sockets.values()) other.lastJson = '';
+          }
+          const qr = pageState?.quotaRefresh;
+          if (qr && typeof qr.id === 'string' && qr.id && qr.id !== entry.lastQuotaRefreshId) {
+            entry.lastQuotaRefreshId = qr.id;
+            try {
+              options.onQuotaRefresh?.(qr.id, { force: Boolean(qr.force) });
             } catch {}
             for (const other of sockets.values()) other.lastJson = '';
           }

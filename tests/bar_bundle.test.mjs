@@ -140,7 +140,7 @@ test('speed popover shows decode + overall speed, relabels short streams, and sh
 });
 
 test('HUD shows compact hover tips for speed/total/ctx and full hover popover for quota', () => {
-  for (const token of ['buildTooltipHtml', '.mb-pop[data-mode="tip"]', "activeKey === 'quota' || state.pinnedKey === activeKey", "isDetail ? 'dialog' : 'tooltip'", 'mb-tip-line']) {
+  for (const token of ['buildTooltipHtml', '.mb-pop[data-mode="tip"]', "activeKey === 'quota' || state.pinnedKey === activeKey", "isDetail ? 'dialog' : 'tooltip'", 'mb-tip-line', 'QUOTA_VIEW_REFRESH_MS', 'hasElapsedQuotaReset', 'requestQuotaRefresh', 'refresh-quota', 'quotaRefresh', 'quotaRefreshTimer', 'refreshAckIds']) {
     assert.ok(code.includes(token), `missing ${token}`);
   }
 });
